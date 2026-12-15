@@ -1,0 +1,227 @@
+"""Generate date-wise self-contained HTML reports, cross-date diffs, JUnit XML, and Allure JSON."""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from testbench.models import FlowRunResult, SuiteRunSummary, Verdict
+
+
+def _rel_href(target: str | None, base_dir: Path) -> str | None:
+    if not target:
+        return None
+    p = Path(target)
+    if not p.exists():
+        return None
+    try:
+        return Path(os.path.relpath(p, base_dir)).as_posix()
+    except ValueError:
+        return p.as_uri()
+
+
+def _load_previous_verdicts(reports_root: Path, current_run_id: str) -> dict[tuple[str, str, str], str]:
+    """Load the most recent prior run's (project_id, flow_id, device_serial) -> verdict map."""
+    summaries = sorted(reports_root.glob("**/summary.json"), reverse=True)
+    for s_path in summaries:
+        try:
+            data = json.loads(s_path.read_text(encoding="utf-8"))
+            if data.get("run_id") == current_run_id:
+                continue
+            mapping: dict[tuple[str, str, str], str] = {}
+            for r in data.get("results", []):
+                key = (str(r["project_id"]), str(r["flow_id"]), str(r["device_serial"]))
+                mapping[key] = str(r["final_verdict"])
+            return mapping
+        except Exception:
+            continue
+    return {}
+
+
+def compute_regression_diffs(reports_root: Path, summary: SuiteRunSummary) -> None:
+    """Compare each flow verdict against the previous run to flag NEW_FAIL / FIXED / PERSISTENT_FAIL."""
+    prev = _load_previous_verdicts(reports_root, summary.run_id)
+    fail_set = {Verdict.FAIL.value, Verdict.FALSE_GREEN.value, Verdict.ERROR.value}
+    for r in summary.results:
+        key = (r.project_id, r.flow_id, r.device_serial)
+        old = prev.get(key)
+        cur = r.final_verdict.value
+        if old is None:
+            r.diff_vs_prev = "NEW"
+        elif cur in fail_set and old not in fail_set:
+            r.diff_vs_prev = "NEW_FAIL"
+        elif cur not in fail_set and old in fail_set:
+            r.diff_vs_prev = "FIXED"
+        elif cur in fail_set and old in fail_set:
+            r.diff_vs_prev = "PERSISTENT_FAIL"
+        else:
+            r.diff_vs_prev = "UNCHANGED"
+
+
+def _prepare_view_rows(results: list[FlowRunResult], run_dir: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for r in results:
+        log_preview = ""
+        if r.component_log_file and Path(r.component_log_file).exists():
+            lines = Path(r.component_log_file).read_text(encoding="utf-8", errors="replace").splitlines()
+            log_preview = "\n".join(lines[-140:])
+        rows.append(
+            {
+                "data": r,
+                "video_href": _rel_href(r.video_file, run_dir),
+                "log_href": _rel_href(r.component_log_file, run_dir),
+                "contact_sheet_href": _rel_href(r.video_audit.contact_sheet, run_dir),
+                "screenshot_hrefs": [h for s in r.screenshots if (h := _rel_href(s, run_dir))],
+                "keyframe_hrefs": [h for k in r.video_audit.keyframes if (h := _rel_href(k, run_dir))],
+                "log_preview": log_preview,
+            }
+        )
+    return rows
+
+
+def export_junit_xml(summary: SuiteRunSummary, out_file: Path) -> Path:
+    suite = ET.Element(
+        "testsuite",
+        name=f"TestBench-{summary.run_id}",
+        tests=str(len(summary.results)),
+        failures=str(summary.counts.get("FAIL", 0) + summary.counts.get("FALSE_GREEN", 0)),
+        skipped=str(summary.counts.get("SKIPPED", 0)),
+        time=str(summary.duration_sec),
+    )
+    for r in summary.results:
+        tc = ET.SubElement(
+            suite,
+            "testcase",
+            classname=f"{r.project_id}.{r.journey}.{r.device_serial}",
+            name=r.flow_name,
+            time=str(r.duration_sec),
+        )
+        if r.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
+            fail_el = ET.SubElement(tc, "failure", message=r.error_message[:300] or r.final_verdict.value)
+            if r.diagnosis:
+                fail_el.text = f"{r.diagnosis.why_in_layman_terms}\n\n{r.diagnosis.key_log_excerpt}"
+        elif r.final_verdict == Verdict.SKIPPED:
+            ET.SubElement(tc, "skipped", message=r.error_message[:200])
+    ET.ElementTree(suite).write(out_file, encoding="utf-8", xml_declaration=True)
+    return out_file
+
+
+def export_allure_results(summary: SuiteRunSummary, allure_dir: Path) -> Path:
+    """Emit standard Allure 2/3 result JSON files so Allure CLI can ingest any TestBench run."""
+    allure_dir.mkdir(parents=True, exist_ok=True)
+    status_map = {
+        Verdict.PASS: "passed",
+        Verdict.FLAKY: "passed",
+        Verdict.FAIL: "failed",
+        Verdict.FALSE_GREEN: "failed",
+        Verdict.ERROR: "broken",
+        Verdict.SKIPPED: "skipped",
+    }
+    for r in summary.results:
+        uid = str(uuid.uuid4())
+        payload = {
+            "uuid": uid,
+            "name": f"{r.project_name} / {r.flow_name} [{r.device_name}]",
+            "fullName": f"{r.project_id}.{r.journey}.{r.flow_id}.{r.device_serial}",
+            "status": status_map.get(r.final_verdict, "unknown"),
+            "statusDetails": {
+                "message": (r.diagnosis.why_in_layman_terms if r.diagnosis else r.error_message),
+                "trace": r.diagnosis.key_log_excerpt if r.diagnosis else r.error_message,
+            },
+            "start": int(r.started_at.timestamp() * 1000),
+            "stop": int(r.finished_at.timestamp() * 1000),
+            "labels": [
+                {"name": "suite", "value": r.project_name},
+                {"name": "feature", "value": r.journey},
+                {"name": "host", "value": r.device_name},
+                {"name": "tag", "value": r.driver},
+                {"name": "video_audit", "value": r.video_audit.verdict.value},
+            ],
+        }
+        (allure_dir / f"{uid}-result.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return allure_dir
+
+
+def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path, Path]:
+    """Write summary.json, per-run date-wise HTML report, master date index, JUnit XML, and Allure JSON."""
+    run_dir = Path(summary.report_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    compute_regression_diffs(reports_root, summary)
+    summary.html_report_path = str(run_dir / "index.html")
+    (run_dir / "summary.json").write_text(summary.model_dump_json(indent=2), encoding="utf-8")
+
+    export_junit_xml(summary, run_dir / "junit.xml")
+    export_allure_results(summary, run_dir / "allure-results")
+
+    templates_dir = Path(__file__).parent / "templates"
+    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
+
+    rows = _prepare_view_rows(summary.results, run_dir)
+    failures = [row for row in rows if row["data"].final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR)]
+    projects = sorted({r.project_name for r in summary.results})
+    journeys = sorted({r.journey for r in summary.results})
+    devices = sorted({r.device_name for r in summary.results})
+
+    run_html = env.get_template("run_report.html.j2").render(
+        summary=summary,
+        counts=summary.counts,
+        rows=rows,
+        failures=failures,
+        projects=projects,
+        journeys=journeys,
+        devices=devices,
+        index_href=_rel_href(str(reports_root / "index.html"), run_dir) or "../../index.html",
+    )
+    run_html_path = run_dir / "index.html"
+    run_html_path.write_text(run_html, encoding="utf-8")
+
+    master_path = rebuild_date_index(reports_root)
+    return run_html_path, master_path
+
+
+def rebuild_date_index(reports_root: Path) -> Path:
+    """Scan all YYYY-MM-DD/run-*/summary.json files and render master reports/index.html."""
+    reports_root.mkdir(parents=True, exist_ok=True)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+
+    for s_path in sorted(reports_root.glob("**/summary.json"), reverse=True):
+        try:
+            data = json.loads(s_path.read_text(encoding="utf-8"))
+            run_date = str(data.get("run_date", "unknown"))
+            results = data.get("results", [])
+            counts: dict[str, int] = {v.value: 0 for v in Verdict}
+            for r in results:
+                v = str(r.get("final_verdict", "ERROR"))
+                counts[v] = counts.get(v, 0) + 1
+            total = max(1, len(results) - counts["SKIPPED"])
+            pass_pct = round(100.0 * (counts["PASS"] + counts["FLAKY"]) / total, 1) if results else 0.0
+            rel_link = Path(os.path.relpath(s_path.with_name("index.html"), reports_root)).as_posix()
+            grouped.setdefault(run_date, []).append(
+                {
+                    "run_id": data.get("run_id"),
+                    "started_at": str(data.get("started_at", ""))[:19].replace("T", " "),
+                    "duration_sec": data.get("duration_sec", 0),
+                    "tier": data.get("tier", "smoke"),
+                    "total": len(results),
+                    "counts": counts,
+                    "pass_pct": pass_pct,
+                    "href": rel_link,
+                    "projects_count": len({r.get("project_id") for r in results}),
+                }
+            )
+        except Exception:
+            continue
+
+    templates_dir = Path(__file__).parent / "templates"
+    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
+    html = env.get_template("dashboard.html.j2").render(grouped_dates=sorted(grouped.items(), reverse=True))
+    out = reports_root / "index.html"
+    out.write_text(html, encoding="utf-8")
+    return out

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>TestBench Report — {{ summary.run_date }} ({{ summary.run_id }})</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --panel:#1c2330; --border:#2b3545; --text:#e6edf3; --muted:#8b949e; --pass:#2ea043; --fail:#f85149; --warn:#d29922; --purple:#a371f7; --accent:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  .wrap { max-width:1280px; margin:0 auto; padding:24px 20px 80px; }
+  a { color:var(--accent); text-decoration:none; }
+  .top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:20px; }
+  h1 { margin:0; font-size:1.55rem; }
+  .sub { color:var(--muted); font-size:0.9rem; }
+  .kpis { display:grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap:12px; margin-bottom:20px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+  .kpi .num { font-size:1.75rem; font-weight:800; line-height:1.1; }
+  .kpi .lbl { font-size:0.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; margin-top:4px; }
+  .c-pass { color:#3fb950; } .c-fail { color:#ff7b72; } .c-fg { color:#d2a8ff; } .c-flaky { color:#e3b341; } .c-skip { color:var(--muted); }
+  .spotlight { background: rgba(248,81,73,.08); border:1px solid rgba(248,81,73,.35); border-radius:12px; padding:18px; margin-bottom:24px; }
+  .spotlight h2 { margin:0 0 12px; font-size:1.1rem; color:#ff7b72; }
+  .diag-card { background:var(--card); border:1px solid var(--border); border-left:4px solid var(--fail); border-radius:10px; padding:14px 16px; margin-bottom:12px; }
+  .diag-card.fg { border-left-color:var(--purple); }
+  .diag-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:10px; margin-top:8px; font-size:0.9rem; }
+  .diag-box { background:var(--panel); padding:10px 12px; border-radius:8px; }
+  .diag-box strong { display:block; font-size:0.75rem; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; background:var(--card); padding:12px; border-radius:10px; border:1px solid var(--border); }
+  select, input[type=search] { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:0.88rem; }
+  .flow-card { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:14px; overflow:hidden; }
+  .flow-head { padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; cursor:pointer; }
+  .flow-head:hover { background:rgba(88,166,255,.05); }
+  .badge { font-size:0.75rem; font-weight:700; padding:3px 9px; border-radius:999px; display:inline-block; }
+  .b-PASS { background:rgba(46,160,67,.2); color:#3fb950; }
+  .b-FAIL, .b-ERROR { background:rgba(248,81,73,.2); color:#ff7b72; }
+  .b-FALSE_GREEN { background:rgba(163,113,247,.25); color:#d2a8ff; }
+  .b-FLAKY { background:rgba(210,153,34,.22); color:#e3b341; }
+  .b-SKIPPED { background:rgba(139,148,158,.18); color:var(--muted); }
+  .b-diff-NEW_FAIL { background:#f85149; color:#fff; }
+  .b-diff-FIXED { background:#2ea043; color:#fff; }
+  .b-diff-PERSISTENT_FAIL { background:#9e6a03; color:#fff; }
+  .chip { font-size:0.75rem; padding:2px 8px; border-radius:6px; background:var(--panel); color:var(--muted); border:1px solid var(--border); }
+  .flow-body { display:none; padding:16px; border-top:1px solid var(--border); background:#11161f; }
+  .flow-card.open .flow-body { display:block; }
+  .media-grid { display:grid; grid-template-columns: minmax(280px, 420px) 1fr; gap:16px; margin:12px 0; }
+  @media (max-width: 860px) { .media-grid { grid-template-columns: 1fr; } }
+  video { width:100%; max-height:420px; border-radius:10px; background:#000; border:1px solid var(--border); }
+  .contact-sheet { width:100%; border-radius:10px; border:1px solid var(--border); }
+  .shots { display:flex; gap:10px; overflow-x:auto; padding:8px 0; }
+  .shots img { height:180px; border-radius:8px; border:1px solid var(--border); cursor:pointer; }
+  pre.logs { background:#090c10; border:1px solid var(--border); border-radius:8px; padding:12px; max-height:320px; overflow:auto; font-size:0.78rem; color:#c9d1d9; white-space:pre-wrap; word-break:break-word; }
+  .audit-box { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .devices-strip { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <a href="{{ index_href }}">← All Dates Dashboard</a>
+      <h1>Run {{ summary.run_id }} — {{ summary.run_date }}</h1>
+      <div class="sub">Tier: <strong>{{ summary.tier }}</strong> • Duration: <strong>{{ summary.duration_sec }}s</strong> • Total Flows: <strong>{{ summary.results|length }}</strong></div>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="num c-pass">{{ counts.PASS }}</div><div class="lbl">Passed</div></div>
+    <div class="kpi"><div class="num c-fail">{{ counts.FAIL + counts.ERROR }}</div><div class="lbl">Failed</div></div>
+    <div class="kpi"><div class="num c-fg">{{ counts.FALSE_GREEN }}</div><div class="lbl">False-Green Caught</div></div>
+    <div class="kpi"><div class="num c-flaky">{{ counts.FLAKY }}</div><div class="lbl">Flaky (Retry Pass)</div></div>
+    <div class="kpi"><div class="num c-skip">{{ counts.SKIPPED }}</div><div class="lbl">Skipped</div></div>
+  </div>
+
+  {% if summary.devices_seen %}
+  <div class="devices-strip">
+    {% for d in summary.devices_seen %}
+      <span class="chip">📱 {{ d.display_name }} ({{ d.serial }}) — {{ 'Locked' if d.locked else 'Ready' }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if failures %}
+  <section class="spotlight">
+    <h2>Plain-English Failure Summary ({{ failures|length }})</h2>
+    {% for row in failures %}
+    {% set r = row.data %}
+    <div class="diag-card {{ 'fg' if r.final_verdict.value == 'FALSE_GREEN' else '' }}">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
+        <div>
+          <span class="badge b-{{ r.final_verdict.value }}">{{ r.final_verdict.value }}</span>
+          <strong>{{ r.project_name }}</strong> → {{ r.flow_name }} <span class="chip">{{ r.device_name }}</span>
+          {% if r.diff_vs_prev in ('NEW_FAIL', 'PERSISTENT_FAIL') %}
+            <span class="badge b-diff-{{ r.diff_vs_prev }}">{{ r.diff_vs_prev }}</span>
+          {% endif %}
+        </div>
+        <a href="#flow-{{ loop.index }}" onclick="openFlow('flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}')">Jump to video &amp; logs ↓</a>
+      </div>
+      {% if r.diagnosis %}
+      <div class="diag-grid">
+        <div class="diag-box"><strong>What the user tried</strong>{{ r.diagnosis.what_user_tried }}</div>
+        <div class="diag-box"><strong>What went wrong</strong>{{ r.diagnosis.what_happened }}</div>
+        <div class="diag-box"><strong>Why (in plain language)</strong>{{ r.diagnosis.why_in_layman_terms }}</div>
+        <div class="diag-box"><strong>Component &amp; Suggested Fix</strong><em>{{ r.diagnosis.suspected_component }}</em><br/>{{ r.diagnosis.suggested_fix }}</div>
+      </div>
+      {% else %}
+      <p style="margin:8px 0 0;font-size:0.9rem;">{{ r.error_message }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <div class="controls">
+    <select id="fVerdict" onchange="filterFlows()">
+      <option value="">All Verdicts</option>
+      <option value="FAIL">FAIL</option>
+      <option value="FALSE_GREEN">FALSE_GREEN</option>
+      <option value="PASS">PASS</option>
+      <option value="FLAKY">FLAKY</option>
+      <option value="SKIPPED">SKIPPED</option>
+    </select>
+    <select id="fProject" onchange="filterFlows()">
+      <option value="">All Projects</option>
+      {% for p in projects %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+    </select>
+    <select id="fJourney" onchange="filterFlows()">
+      <option value="">All Journeys</option>
+      {% for j in journeys %}<option value="{{ j }}">{{ j }}</option>{% endfor %}
+    </select>
+    <select id="fDevice" onchange="filterFlows()">
+      <option value="">All Devices</option>
+      {% for d in devices %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+    </select>
+    <input id="fSearch" type="search" placeholder="Search flow, error, log..." oninput="filterFlows()" style="flex:1;min-width:180px;" />
+  </div>
+
+  <div id="flowList">
+    {% for row in rows %}
+    {% set r = row.data %}
+    <article class="flow-card {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN','ERROR') else '' }}"
+             id="flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}"
+             data-verdict="{{ r.final_verdict.value }}"
+             data-project="{{ r.project_name }}"
+             data-journey="{{ r.journey }}"
+             data-device="{{ r.device_name }}"
+             data-search="{{ (r.project_name ~ ' ' ~ r.flow_name ~ ' ' ~ r.journey ~ ' ' ~ r.device_name ~ ' ' ~ r.error_message)|lower }}">
+      <div class="flow-head" onclick="this.parentElement.classList.toggle('open')">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="badge b-{{ r.final_verdict.value }}">{{ r.final_verdict.value }}</span>
+          <strong>{{ r.project_name }}</strong>
+          <span>/ {{ r.flow_name }}</span>
+          <span class="chip">{{ r.journey }}</span>
+          <span class="chip">{{ r.driver }}</span>
+          <span class="chip">📱 {{ r.device_name }}</span>
+          {% if r.diff_vs_prev in ('NEW_FAIL','FIXED','PERSISTENT_FAIL') %}
+            <span class="badge b-diff-{{ r.diff_vs_prev }}">{{ r.diff_vs_prev }}</span>
+          {% endif %}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="chip">Video Audit: <strong>{{ r.video_audit.verdict.value }}</strong></span>
+          <span class="chip">{{ r.duration_sec }}s</span>
+          {% if r.metrics.launch_ms %}<span class="chip">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
+        </div>
+      </div>
+
+      <div class="flow-body">
+        {% if r.diagnosis %}
+        <div class="diag-grid" style="margin-bottom:14px;">
+          <div class="diag-box"><strong>Layman Reason ({{ r.diagnosis.model_used }})</strong>{{ r.diagnosis.why_in_layman_terms }}</div>
+          <div class="diag-box"><strong>Component &amp; Fix</strong><em>{{ r.diagnosis.suspected_component }}</em> — {{ r.diagnosis.suggested_fix }}</div>
+        </div>
+        {% endif %}
+
+        <div class="audit-box">
+          <strong>Independent Blind Video Proof ({{ r.video_audit.verdict.value }} • {{ r.video_audit.model_used or 'n/a' }})</strong>
+          <div style="margin-top:4px;font-size:0.9rem;">{{ r.video_audit.summary }}</div>
+          {% if r.video_audit.findings %}
+          <ul style="margin:6px 0 0;padding-left:18px;font-size:0.86rem;">
+            {% for f in r.video_audit.findings %}
+              <li>[{{ f.severity|upper }}{% if f.timestamp_sec is not none %} @ {{ '%.1f'|format(f.timestamp_sec) }}s{% endif %}] {{ f.observation }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </div>
+
+        {% if row.video_href or row.contact_sheet_href %}
+        <div class="media-grid">
+          <div>
+            {% if row.video_href %}
+              <div class="sub" style="margin-bottom:4px;">Recorded Test Video</div>
+              <video controls preload="metadata" src="{{ row.video_href }}"></video>
+            {% endif %}
+          </div>
+          <div>
+            {% if row.contact_sheet_href %}
+              <div class="sub" style="margin-bottom:4px;">Timestamped Keyframe Contact Sheet (Audited Independently)</div>
+              <a href="{{ row.contact_sheet_href }}" target="_blank"><img class="contact-sheet" src="{{ row.contact_sheet_href }}" alt="Contact sheet" /></a>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if row.screenshot_hrefs %}
+        <div class="sub" style="margin-top:8px;">Step Screenshots ({{ row.screenshot_hrefs|length }})</div>
+        <div class="shots">
+          {% for s in row.screenshot_hrefs %}
+            <a href="{{ s }}" target="_blank"><img src="{{ s }}" alt="Step screenshot" loading="lazy" /></a>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if row.log_preview %}
+        <details {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN') else '' }} style="margin-top:12px;">
+          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;">
+            Targeted Component Logs ({{ r.component_log_lines }} lines, {{ r.error_log_count }} errors){% if row.log_href %} — <a href="{{ row.log_href }}" target="_blank">open raw file</a>{% endif %}
+          </summary>
+          <pre class="logs">{{ row.log_preview }}</pre>
+        </details>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+function openFlow(id) {
+  const el = document.getElementById(id);
+  if (el) { el.classList.add('open'); el.scrollIntoView({behavior:'smooth', block:'start'}); }
+}
+function filterFlows() {
+  const v = document.getElementById('fVerdict').value;
+  const p = document.getElementById('fProject').value;
+  const j = document.getElementById('fJourney').value;
+  const d = document.getElementById('fDevice').value;
+  const q = document.getElementById('fSearch').value.toLowerCase().trim();
+  document.querySelectorAll('#flowList .flow-card').forEach(card => {
+    const ok = (!v || card.dataset.verdict === v)
+      && (!p || card.dataset.project === p)
+      && (!j || card.dataset.journey === j)
+      && (!d || card.dataset.device === d)
+      && (!q || card.dataset.search.includes(q));
+    card.style.display = ok ? '' : 'none';
+  });
+}
+</script>
+</body>
+</html>

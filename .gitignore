@@ -1,0 +1,31 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# TestBench generated artifacts (local only — may include logged-in screenshots/videos)
+reports/
+tmp/
+.mobly_logs/
+allure-results/
+
+# Secrets & local machine/device config (never commit serials or host paths)
+.env
+config/devices.yaml
+local.overrides.yaml
+*.jks
+secret.properties
+
+# Agent & IDE runtime files
+.claude/
+.gemini/
+.agents/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.idea/
+.vscode/

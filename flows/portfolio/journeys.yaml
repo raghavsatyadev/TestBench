@@ -1,0 +1,37 @@
+- id: portfolio_01_desktop_home
+  name: "Desktop Web — Portfolio Home & Projects Grid"
+  journey: web
+  driver: web_playwright
+  tier: smoke
+  target_surface: web
+  component_tags: ["navigation", "console", "network"]
+  steps:
+    - action: goto
+      target: "/"
+    - action: assert_visible
+      target: "main, body"
+    - action: assert_text
+      value: "Raghav"
+    - action: scroll
+    - action: assert_no_horizontal_overflow
+  visual_expectations:
+    - "Portfolio homepage renders cleanly in desktop layout with name, intro, and project cards visible"
+    - "No broken images, blank sections, or overlapping navigation"
+
+- id: portfolio_02_mobile_responsive
+  name: "Mobile Web — Responsive Viewport & Zero Overflow"
+  journey: web
+  driver: web_playwright
+  tier: smoke
+  target_surface: web
+  component_tags: ["responsive", "a11y", "console"]
+  steps:
+    - action: goto
+      target: "/"
+    - action: assert_visible
+      target: "body"
+    - action: assert_no_horizontal_overflow
+    - action: scroll
+    - action: assert_no_horizontal_overflow
+  visual_expectations:
+    - "Portfolio renders cleanly on a 412px mobile viewport without horizontal clipping or text overlap"

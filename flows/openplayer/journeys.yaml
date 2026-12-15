@@ -1,0 +1,29 @@
+- id: openplayer_01_onboarding_fresh
+  name: "Onboarding — Media Permission & Setup Guide"
+  journey: onboarding
+  driver: androidworld
+  tier: nightly
+  precondition: fresh_install
+  target_surface: android
+  destructive: true
+  component_tags: ["OpenPlayer", "Onboarding", "AppKit"]
+  steps:
+    - action: launch
+    - action: assert_foreground
+  visual_expectations:
+    - "OpenPlayer onboarding screen renders cleanly"
+
+- id: openplayer_02_library_home
+  name: "Core Journey — Media Library & Player Shell"
+  journey: core
+  driver: androidworld
+  tier: smoke
+  precondition: logged_in
+  target_surface: android
+  component_tags: ["OpenPlayer", "Media3", "CastSession", "AppKit"]
+  steps:
+    - action: launch
+    - action: assert_foreground
+    - action: swipe_up
+  visual_expectations:
+    - "OpenPlayer library/home screen displays media sections cleanly with Material 3 Expressive styling"

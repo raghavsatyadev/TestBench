@@ -1,0 +1,34 @@
+[project]
+name = "testbench"
+version = "0.1.0"
+description = "Multi-method E2E test orchestrator (Mobly + Maestro + Playwright + CUA + AndroidWorld + Artemis) with component logs, video capture, independent visual audit, and date-wise layman HTML reports."
+requires-python = ">=3.12"
+dependencies = [
+    "mobly>=1.12.4",
+    "pytest>=8.3.0",
+    "pytest-rerunfailures>=15.0",
+    "playwright>=1.50.0",
+    "pydantic>=2.10.0",
+    "pyyaml>=6.0.2",
+    "jinja2>=3.1.5",
+    "httpx>=0.28.1",
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+    "allure-pytest>=2.13.5",
+    "pillow>=11.0.0",
+]
+
+[project.scripts]
+tb = "testbench.cli:app"
+testbench = "testbench.cli:app"
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/testbench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --tb=short"

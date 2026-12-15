@@ -1,0 +1,26 @@
+- id: deskdeck_01_mobile_pwa_home
+  name: "Mobile PWA — All Apps & PC Control Viewport"
+  journey: core
+  driver: web_playwright
+  tier: nightly
+  precondition: logged_in
+  target_surface: web
+  component_tags: ["DeskDeck", "Auth", "AppLauncher", "PcControl"]
+  steps:
+    - action: goto
+      target: "/"
+    - action: assert_visible
+      target: "body"
+    - action: assert_no_horizontal_overflow
+  visual_expectations:
+    - "DeskDeck mobile web UI loads cleanly in 412px phone viewport (either login/passkey gate or All Apps / PC Control deck)"
+    - "Zero horizontal overflow and no broken layout"
+
+- id: deskdeck_02_config_schema_check
+  name: "Static — Validate DeskDeck Scripts & Config JSON"
+  journey: static
+  driver: static_cmd
+  tier: smoke
+  target_surface: host
+  command: "node --check server.js && python -c \"import json; json.load(open('config.example.json')); json.load(open('config.schema.json'))\""
+  component_tags: ["DeskDeck", "ConfigSchema"]

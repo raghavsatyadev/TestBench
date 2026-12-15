@@ -1,0 +1,79 @@
+# Copy this file to `config/devices.yaml` (gitignored) and fill in your local
+# workspace paths, tool binaries, and device serial patterns.
+# Physical phones are NEVER wiped or uninstalled; destructive/onboarding flows run on emulators.
+
+workspace_root: "C:/path/to/your/projects"
+important_projects_file: "C:/path/to/your/projects/Important Projects.txt"
+miui_install_script: "C:/path/to/your/projects/agent-workflow/skills/android/android-device-test/scripts/miui-install.sh"
+miui_unlock_script: "${USERPROFILE}/.agents/local-secrets/unlock-device.ps1"
+
+tools:
+  scrcpy: "scrcpy"
+  ffmpeg: "ffmpeg"
+  adb: "adb"
+  maestro: "maestro"
+  cua_driver: "cua-driver"
+  ollama_url: "http://127.0.0.1:11434"
+  vision_model: "qwen3-vl-artemis:8b"
+  explainer_model: "nimble:latest"
+  fallback_explainer_model: "qwen4:latest"
+
+devices:
+  miui_phone:
+    serial_match: "^<YOUR_USB_DEVICE_SERIAL>$"
+    display_name: "MIUI Test Phone (USB)"
+    role: physical
+    allow_destructive: false
+    allow_uninstall: false
+    use_miui_install: true
+    auto_unlock_script: "${USERPROFILE}/.agents/local-secrets/unlock-device.ps1"
+    maestro_extra_args: ["--no-reinstall-driver"]
+    stop_after_install_failure: true
+    gboard_word_by_word: false
+    keep_logged_in: true
+
+  wireless_phone:
+    serial_match: "^adb-<YOUR_WIRELESS_SERIAL_PREFIX>-.*_adb-tls-connect\\._tcp$"
+    display_name: "Wireless Test Phone (Wi-Fi)"
+    role: physical
+    allow_destructive: false
+    allow_uninstall: false
+    use_miui_install: false
+    require_unlocked_screen: true
+    gboard_word_by_word: true
+    keep_logged_in: true
+
+  emulator_phone:
+    avd_name: "P10P"
+    serial_match: "^emulator-\\d+$"
+    display_name: "Headless Emulator (P10P)"
+    role: emulator
+    allow_destructive: true
+    allow_uninstall: true
+    use_miui_install: false
+    keep_logged_in: false
+
+  emulator_play:
+    avd_name: "P10P-Play"
+    serial_match: "^emulator-\\d+$"
+    display_name: "Headless Emulator (P10P Play)"
+    role: emulator
+    allow_destructive: true
+    allow_uninstall: true
+    use_miui_install: false
+    keep_logged_in: false
+
+  wear_emulator:
+    avd_name: "wear_api34"
+    serial_match: "^emulator-\\d+$"
+    display_name: "Wear OS Emulator (wear_api34)"
+    role: wear_emulator
+    allow_destructive: true
+    allow_uninstall: true
+    use_miui_install: false
+    keep_logged_in: false
+
+# Devices explicitly excluded unless passed via --device <serial>
+ignored_serial_patterns:
+  - "^adb-<EXCLUDED_DEVICE_SERIAL>-.*"
+  - "^192\\.168\\.1\\.100:5555$"

@@ -1,0 +1,257 @@
+# Registry of all 18 Important Projects from Important Projects.txt
+# Each project defines its archetype, build/static methods, target surfaces,
+# component log tags, desktop server fixtures, and atomic flow directory.
+
+projects:
+  agent-workflow:
+    name: "agent-workflow"
+    archetype: ai_tooling
+    path: "agent-workflow"
+    static_commands:
+      - name: "Validate shell scripts syntax"
+        cmd: "bash -n scripts/link-project.sh"
+    flows_dir: "flows/agent-workflow"
+
+  adb-menu:
+    name: "adb-menu"
+    archetype: intellij_plugin
+    path: "adb-menu"
+    gradle_dir: "."
+    static_commands:
+      - name: "Compile & Test IntelliJ Plugin"
+        cmd: "./gradlew test --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
+        needs_gradle_lock: true
+    flows_dir: "flows/adb-menu"
+
+  portfolio:
+    name: "raghavsatyadev.github.io"
+    archetype: web_static
+    path: "raghavsatyadev.github.io"
+    web:
+      base_url: "https://raghavsatyadev.github.io"
+      local_serve_dir: "."
+      local_port: 4173
+    component_tags: ["console", "network", "a11y", "navigation"]
+    flows_dir: "flows/portfolio"
+
+  media-server-setup-kit:
+    name: "media-server-setup-kit"
+    archetype: setup_kit
+    path: "media-server-setup-kit"
+    static_commands:
+      - name: "Validate JSON & Python search plugins"
+        cmd: "python -c \"import json, py_compile; json.load(open('qbittorrent-export.json')); py_compile.compile('search-plugins/fitgirl_repacks.py', doraise=True); py_compile.compile('search-plugins/snowfl.py', doraise=True)\""
+    flows_dir: "flows/media-server-setup-kit"
+
+  appkit:
+    name: "AppKit"
+    archetype: kmp_library
+    path: "AppKit"
+    gradle_dir: "."
+    static_commands:
+      - name: "AppKit JVM & Catalog Verification"
+        cmd: "./gradlew :diagnostics-core:jvmTest :backup-crypto:jvmTest :core-utils:jvmTest --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
+        needs_gradle_lock: true
+    flows_dir: "flows/appkit"
+
+  androidworld:
+    name: "AndroidWorld"
+    archetype: cmp_desktop
+    path: "AndroidWorld"
+    gradle_dir: "."
+    desktop:
+      exe_path: "${LOCALAPPDATA}/AndroidWorld/AndroidWorld.exe"
+      window_title: "AndroidWorld"
+      keep_running: true
+    static_commands:
+      - name: "AndroidWorld JVM Tests"
+        cmd: "./gradlew :domain:test :application:test --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
+        needs_gradle_lock: true
+    component_tags: ["AndroidWorld", "McpServerCore", "Adb"]
+    flows_dir: "flows/androidworld"
+
+  camerabutton:
+    name: "CameraButton"
+    archetype: cmp_watch
+    path: "CameraButton"
+    gradle_dir: "."
+    android:
+      module: ":wear"
+      app_id_dev: "io.github.raghavsatyadev.camerabutton.debug"
+      app_id_prod: "io.github.raghavsatyadev.camerabutton"
+      emulator_avd: "wear_api34"
+    component_tags: ["CameraButton", "BleHid", "BluetoothHid", "AppKit"]
+    flows_dir: "flows/camerabutton"
+
+  bys:
+    name: "BulkYoutubeSearch"
+    archetype: cmp_full
+    path: "BulkYoutubeSearch"
+    gradle_dir: "."
+    android:
+      module: ":app"
+      app_id_dev: "io.github.raghavsatyadev.bys.debug"
+      app_id_prod: "io.github.raghavsatyadev.bys"
+      emulator_avd: "P10P"
+      release_emulator_avd: "P10P-Play"
+    component_tags: ["BulkYoutubeSearch", "YoutubeSearch", "AppKit", "Diagnostics"]
+    flows_dir: "flows/bys"
+
+  scus:
+    name: "SimpleCricketUmpireScorer"
+    archetype: cmp_full
+    path: "SCUS/SimpleCricketUmpireScorer"
+    gradle_dir: "."
+    android:
+      module: ":androidCMP"
+      app_id_dev: "io.github.raghavsatyadev.scus.debug"
+      app_id_prod: "io.github.raghavsatyadev.scus"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "Simple Cricket Umpire Scorer"
+    component_tags: ["SCUS", "MatchScorer", "Onboarding", "AppKit", "Diagnostics"]
+    flows_dir: "flows/scus"
+
+  cashbackpicker:
+    name: "CashbackPicker"
+    archetype: cmp_full
+    path: "CashbackPicker"
+    gradle_dir: "."
+    android:
+      module: ":androidCMP"
+      app_id_dev: "io.github.raghavsatyadev.cashbackpicker.debug"
+      app_id_prod: "io.github.raghavsatyadev.cashbackpicker"
+      emulator_avd: "P10P"
+      requires_login: true
+    desktop:
+      window_title: "CashbackPicker"
+    component_tags: ["CashbackPicker", "CatalogClient", "GmailAuth", "CardEngine", "AppKit"]
+    flows_dir: "flows/cashbackpicker"
+
+  dashlink:
+    name: "DashLink"
+    archetype: cmp_full
+    path: "DashLink"
+    gradle_dir: "."
+    android:
+      module: ":androidApp"
+      app_id_dev: "io.github.raghavsatyadev.dashlink.debug"
+      app_id_prod: "io.github.raghavsatyadev.dashlink"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "DashLink"
+    component_tags: ["DashLink", "CameraX", "LinkBridge", "AppKit"]
+    flows_dir: "flows/dashlink"
+
+  grammarfix:
+    name: "GrammarFix"
+    archetype: cmp_full
+    path: "GrammarFix"
+    gradle_dir: "."
+    android:
+      module: ":androidCMP"
+      app_id_dev: "com.raghavsatyadev.grammarfix.debug"
+      app_id_prod: "com.raghavsatyadev.grammarfix"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "GrammarFix"
+    component_tags: ["GrammarFix", "LlamaEngine", "TextProcess", "AppKit"]
+    flows_dir: "flows/grammarfix"
+
+  openplayer:
+    name: "OpenPlayer"
+    archetype: cmp_full
+    path: "OpenPlayer"
+    gradle_dir: "."
+    android:
+      module: ":androidCMP"
+      app_id_dev: "io.github.raghavsatyadev.openplayer.debug"
+      app_id_prod: "io.github.raghavsatyadev.openplayer"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "OpenPlayer"
+    component_tags: ["OpenPlayer", "Media3", "CastSession", "AppKit"]
+    flows_dir: "flows/openplayer"
+
+  tvfreedom:
+    name: "TVFreedom"
+    archetype: cmp_full
+    path: "TVFreedom"
+    gradle_dir: "tvfreedom-android"
+    android:
+      module: ":androidCMP"
+      app_id_dev: "io.github.raghavsatyadev.tvfreedom.debug"
+      app_id_prod: "io.github.raghavsatyadev.tvfreedom"
+      emulator_avd: "P10P"
+    static_commands:
+      - name: "TVFreedom Python Core Tests"
+        cmd: "pytest -q"
+    component_tags: ["TVFreedom", "ChannelCatalog", "TvPlayer", "AppKit"]
+    flows_dir: "flows/tvfreedom"
+
+  wardenplus:
+    name: "WardenPlus"
+    archetype: cmp_full
+    path: "WardenPlus"
+    gradle_dir: "."
+    android:
+      module: ":androidCMP"
+      app_id_dev: "io.github.raghavsatyadev.wardenplus.debug"
+      app_id_prod: "io.github.raghavsatyadev.wardenplus"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "WardenPlus"
+    component_tags: ["WardenPlus", "PermissionGuard", "AppScanner", "AppKit"]
+    flows_dir: "flows/wardenplus"
+
+  jobfinder:
+    name: "JobFinder"
+    archetype: cmp_paired
+    path: "JobFinder"
+    gradle_dir: "."
+    android:
+      module: ":androidCMP"
+      app_id_dev: "io.github.raghavsatyadev.jobfinder.debug"
+      app_id_prod: "io.github.raghavsatyadev.jobfinder"
+      emulator_avd: "P10P"
+      requires_login: true
+    desktop:
+      window_title: "JobFinder"
+      is_server: true
+      keep_running: true
+      requires_login: true
+    component_tags: ["JobFinder", "LanDiscovery", "Pairing", "SyncClient", "AppKit"]
+    flows_dir: "flows/jobfinder"
+
+  phonebackup:
+    name: "PhoneBackup"
+    archetype: cmp_paired
+    path: "PhoneBackup"
+    gradle_dir: "cmp"
+    android:
+      module: ":androidApp"
+      app_id_dev: "io.github.raghavsatyadev.phonebackup.debug"
+      app_id_prod: "io.github.raghavsatyadev.phonebackup"
+      emulator_avd: "P10P"
+      requires_login: true
+    desktop:
+      exe_path: "${WORKSPACE_ROOT}/PhoneBackup/phonebackup.exe"
+      window_title: "PhoneBackup"
+      is_server: true
+      keep_running: true
+      requires_login: true
+    component_tags: ["PhoneBackup", "BackupCrypto", "LanDiscovery", "SyncServer", "AppKit"]
+    flows_dir: "flows/phonebackup"
+
+  deskdeck:
+    name: "DeskDeck"
+    archetype: web_paired
+    path: "DeskDeck"
+    web:
+      server_cmd: "node server.js"
+      base_url: "https://127.0.0.1:8443"
+      ignore_https_errors: true
+      requires_login: true
+      keep_running: true
+    component_tags: ["DeskDeck", "Auth", "Passkey", "AppLauncher", "PcControl"]
+    flows_dir: "flows/deskdeck"

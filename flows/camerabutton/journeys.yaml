@@ -1,0 +1,13 @@
+- id: camerabutton_01_wear_home
+  name: "Wear Journey — CameraButton Shutter UI"
+  journey: core
+  driver: androidworld
+  tier: nightly
+  precondition: logged_in
+  target_surface: android
+  component_tags: ["CameraButton", "BleHid", "BluetoothHid", "AppKit"]
+  steps:
+    - action: launch
+    - action: assert_foreground
+  visual_expectations:
+    - "CameraButton Wear UI displays shutter/pairing status cleanly"
