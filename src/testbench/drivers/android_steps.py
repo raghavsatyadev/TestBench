@@ -26,8 +26,47 @@ def _parse_bounds(raw: str) -> tuple[int, int, int, int] | None:
     return x1, y1, x2, y2
 
 
+# AndroidWorld MCP `get_ui`: "Screen 393x873 dp, 440 dpi", then ` [23] Button "Sign in" #sign_in @x,y WxH tap` in dp
+_AW_HEADER_RE = re.compile(r"^Screen \d+x\d+ dp, (\d+) dpi")
+_AW_LINE_RE = re.compile(r"^( *)\[\d+\] (.*)@(-?\d+),(-?\d+) (\d+)x(\d+)(.*)$")
+_AW_QUOTED_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# SystemUI window roots: their "Home"/"Back"/notification labels must never win a tap
+_SYSTEM_WINDOW_IDS = ("navigation_bar_frame", "status_bar_container", "status_bar_launch_animation_container")
+
+
+def _find_in_dp_tree(ui_text: str, dpi: int, needles: list[str]) -> tuple[int, int] | None:
+    """Pixel center of the best match in an AndroidWorld text tree (same ranking as the XML path)."""
+    candidates: list[tuple[int, int, int, float, float]] = []
+    skipping_window = False
+    for line in ui_text.splitlines():
+        m = _AW_LINE_RE.match(line)
+        if not m:
+            continue
+        indent, head, x, y, w, h, flags = m.groups()
+        labels = [q.replace('\\"', '"').strip().lower() for q in _AW_QUOTED_RE.findall(head)]
+        res_id = re.search(r"#(\S+)", _AW_QUOTED_RE.sub("", head))
+        if not indent:
+            skipping_window = bool(res_id) and res_id.group(1) in _SYSTEM_WINDOW_IDS
+        width, height = int(w), int(h)
+        if skipping_window or width <= 0 or height <= 0:
+            continue
+        fields = labels + ([res_id.group(1).lower()] if res_id else [])
+        if any(n in labels for n in needles):
+            rank = 0
+        elif any(n in f for n in needles for f in fields):
+            rank = 1
+        else:
+            continue
+        clickable = 0 if "tap" in flags.split() else 1
+        candidates.append((rank, clickable, width * height, int(x) + width / 2, int(y) + height / 2))
+    if not candidates:
+        return None
+    best = min(candidates, key=lambda c: c[:3])
+    return round(best[3] * dpi / 160), round(best[4] * dpi / 160)
+
+
 def find_text_bounds_center(ui_text: str, target: str) -> tuple[int, int] | None:
-    """Find center (x, y) of the best-matching node in uiautomator XML or AndroidWorld text tree.
+    """Find the pixel center (x, y) of the best-matching node in uiautomator XML or AndroidWorld text tree.
 
     Supports pipe-separated alternatives in `target` (e.g. ``"Settings|Preferences"``).
     Prefers exact matches, clickable nodes, and smallest area so root containers are never picked.
@@ -70,7 +109,11 @@ def find_text_bounds_center(ui_text: str, target: str) -> tuple[int, int] | None
         except ET.ParseError:
             pass
 
-    # 2. Fallback for line-oriented AndroidWorld MCP UI trees
+    # 2. AndroidWorld MCP text tree (dp, `@x,y WxH`)
+    if header := _AW_HEADER_RE.match(stripped):
+        return _find_in_dp_tree(ui_text, int(header.group(1)), needles)
+
+    # 3. Other line-oriented trees with [x1,y1][x2,y2] pixel bounds
     line_candidates: list[tuple[int, int, int]] = []
     for line in ui_text.splitlines():
         low = line.lower()

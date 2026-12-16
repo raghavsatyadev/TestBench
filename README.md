@@ -28,7 +28,8 @@ TestBench automatically discovers every `*.yaml` inside `<ProjectRoot>/.testbenc
 - **Web & Mobile PWA:** [Playwright](https://playwright.dev/python/) (Desktop + 412px mobile viewport, video, console & network logs)
 - **Video & Perf Telemetry:** `scrcpy 5.1` headless MP4 (`adb screenrecord` fallback), `ffmpeg gdigrab` (Desktop), Playwright H.264 MP4 (Web), plus `am start -W`, `dumpsys gfxinfo` (jank/p95), and `dumpsys meminfo` (PSS MB)
 - **Independent Video Proof & Plain-English Summary:** `ffmpeg` keyframe contact sheets checked blindly by local Ollama (`qwen3-vl-artemis:8b`, optional `--escalate-cloud` Gemini 2nd opinion) to catch false greens, plus short plain-English failure cards (`nimble` / `qwen4`) with collapsible Engineering Details
-- **Visual Baseline Diff & Privacy Blur:** Pixel diff against `baselines/` (`--update-baselines`) and optional central-region PII blur (`--privacy-blur`) applied after auditing
+- **Visual Baseline Diff & Privacy Blur:** Pixel diff against `baselines/` (`--update-baselines`) and optional central-region PII blur (`--privacy-blur`) applied after auditing; `--privacy-blur-video` (or `privacy_blur_video: true` on a flow) blurs recordings too
+- **Signed-in web journeys:** run `uv run tb web-login -p deskdeck` once, sign in by hand, then add `storage_state: deskdeck` to the flow (saved under gitignored `config/auth/`)
 - **Mobile-Friendly Home Wi-Fi Reports:** Material 3 Expressive date-wise dashboard (`reports/index.html`) with Light/Dark circular theme reveal, SVG pass-rate trends, flake watchlist, live **E2E Settings**, and HTTP 206 byte-range MP4 seeking (`tb serve` / `tb setup`)
 
 ## Safety Guardrails

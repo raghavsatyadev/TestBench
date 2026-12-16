@@ -12,7 +12,7 @@ from testbench.audit.layman_explainer import LaymanExplainer
 from testbench.audit.video_auditor import IndependentVideoAuditor, apply_independent_verdict
 from testbench.audit.visual_diff import compare_with_baseline
 from testbench.capture.artifact_validator import validate_flow_artifacts
-from testbench.capture.privacy import blur_sensitive_regions
+from testbench.capture.privacy import redact_flow_artifacts
 from testbench.config_loader import load_flows
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.artemis_client import ArtemisBridge
@@ -110,6 +110,7 @@ def apply_phase_c(
     explain_failures: bool = True,
     update_baselines: bool = False,
     privacy_blur: bool = False,
+    privacy_blur_video: bool = False,
 ) -> SuiteRunSummary:
     """Run Phase C (blind video audit, visual baseline diff, layman diagnosis, optional PII blur) on any SuiteRunSummary."""
     auditor = IndependentVideoAuditor(cfg, use_vlm=audit_video, escalate_cloud=escalate_cloud)
@@ -128,11 +129,13 @@ def apply_phase_c(
             ffmpeg_bin=cfg.tools.ffmpeg,
             capture_attempts=max(1, res.artifact_audit.capture_attempts or res.attempts),
         )
+        previous_audit = res.video_audit
         audit = auditor.audit_result(flow, res, art_dir)
         apply_independent_verdict(res, audit)
-        res.visual_diff = compare_with_baseline(
-            baselines_root, flow, res, art_dir, update_baselines=update_baselines
-        )
+        if not res.privacy_blurred:  # redacted screenshots can't be diffed or saved as baselines
+            res.visual_diff = compare_with_baseline(
+                baselines_root, flow, res, art_dir, update_baselines=update_baselines
+            )
         if res.visual_diff.status == "REGRESSION" and res.final_verdict == Verdict.PASS:
             res.error_message = (
                 (res.error_message + "\n" if res.error_message else "")
@@ -142,11 +145,16 @@ def apply_phase_c(
             res.diagnosis = explainer.explain(flow, res)
 
         # Apply PII blur AFTER blind VLM audit & baseline diff so AI sees full screen while saved HTML images stay redacted
-        if privacy_blur or flow.privacy_blur:
-            for s in res.screenshots:
-                blur_sensitive_regions(Path(s))
-            if res.video_audit.contact_sheet:
-                blur_sensitive_regions(Path(res.video_audit.contact_sheet))
+        with_video = privacy_blur_video or flow.privacy_blur_video
+        if privacy_blur or flow.privacy_blur or with_video or res.privacy_blurred:
+            redact_flow_artifacts(
+                res,
+                art_dir,
+                fresh_keyframes=audit is not previous_audit,
+                with_video=with_video,
+                quarantine_dir=cfg.root_dir / "tmp" / "unredacted",
+                ffmpeg_bin=cfg.tools.ffmpeg,
+            )
     return summary
 
 
@@ -164,6 +172,7 @@ def reaudit_saved_run(
     escalate_cloud: bool = False,
     update_baselines: bool = False,
     privacy_blur: bool = False,
+    privacy_blur_video: bool = False,
 ) -> tuple[Path, Path]:
     """Re-run blind video audit + layman explainer + HTML generation offline from a saved run directory."""
     summary_file = run_dir / "summary.json"
@@ -191,5 +200,6 @@ def reaudit_saved_run(
         explain_failures=True,
         update_baselines=update_baselines,
         privacy_blur=privacy_blur,
+        privacy_blur_video=privacy_blur_video,
     )
     return generate_reports(cfg.root_dir / "reports", summary)

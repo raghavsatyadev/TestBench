@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+
+# Windows consoles default to cp1252: never crash on the arrows, bullets and app names TestBench prints
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError, OSError):
+        pass
+
 import json
 import subprocess
 import webbrowser
@@ -16,6 +25,8 @@ from rich.table import Table
 from testbench.config_loader import load_config, load_flows, repo_root
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.artemis_client import ArtemisBridge
+from testbench.controllers.server_fixture import ServerFixtureManager
+from testbench.controllers.web_playwright import resolve_storage_state, save_storage_state
 from testbench.controllers.mobly_android import (
     discover_devices,
     ensure_headless_emulator,
@@ -28,7 +39,7 @@ from testbench.models import DiscoveredDevice, FlowRunResult, SuiteRunSummary, V
 from testbench.reporting.html_report import generate_reports, rebuild_date_index
 from testbench.reporting.lan_server import ensure_windows_firewall_rule, serve_reports_lan
 from testbench.session import apply_phase_c, reaudit_saved_run, run_session_check
-from testbench.settings_store import bootstrap_local_config
+from testbench.settings_store import bootstrap_local_config, resolve_project_dir
 
 app = typer.Typer(help="TestBench — Multi-method E2E test orchestrator across Important Projects.")
 console = Console()
@@ -193,6 +204,7 @@ def run(
     explain_failures: bool = typer.Option(True, "--explain/--no-explain", help="Generate plain-English failure cards"),
     update_baselines: bool = typer.Option(False, "--update-baselines", help="Save current screenshots as visual baselines"),
     privacy_blur: bool = typer.Option(False, "--privacy-blur", help="Blur central screen region in saved report screenshots"),
+    privacy_blur_video: bool = typer.Option(False, "--privacy-blur-video", help="Also blur video recordings"),
     retries: int = typer.Option(1, "--retries", help="Flake retry count on failed flows"),
     serve: bool = typer.Option(False, "--serve", help="Start home Wi-Fi report server after finishing"),
     port: int = typer.Option(8787, "--port", help="Port for --serve"),
@@ -293,7 +305,7 @@ def run(
         cfg, summary, flow_lookup,
         audit_video=audit_video, escalate_cloud=escalate_cloud,
         explain_failures=explain_failures, update_baselines=update_baselines,
-        privacy_blur=privacy_blur,
+        privacy_blur=privacy_blur, privacy_blur_video=privacy_blur_video,
     )
     summary.finished_at = datetime.now()
     summary.duration_sec = round((summary.finished_at - started).total_seconds(), 2)
@@ -314,14 +326,45 @@ def audit(
     escalate_cloud: bool = typer.Option(False, "--escalate-cloud", help="Cloud vision 2nd opinion on DISPUTED/FAIL"),
     update_baselines: bool = typer.Option(False, "--update-baselines", help="Save screenshots as visual baselines"),
     privacy_blur: bool = typer.Option(False, "--privacy-blur", help="Blur central PII region in screenshots"),
+    privacy_blur_video: bool = typer.Option(False, "--privacy-blur-video", help="Also blur video recordings"),
 ) -> None:
     """Re-run blind video audit, visual baseline diff, and plain-English diagnosis offline from saved recordings."""
     cfg = load_config()
     run_html, master_html = reaudit_saved_run(
         cfg, run_dir.resolve(),
         escalate_cloud=escalate_cloud, update_baselines=update_baselines, privacy_blur=privacy_blur,
+        privacy_blur_video=privacy_blur_video,
     )
     console.print(f"[green]Re-audited offline![/]\nRun Report: {run_html}\nAll Dates:  {master_html}")
+
+
+@app.command("web-login")
+def web_login(
+    project: str = typer.Option(..., "-p", "--project", help="Web project id (e.g. deskdeck)"),
+    name: Optional[str] = typer.Option(None, "--name", help="storage_state name (default: project id)"),
+) -> None:
+    """Sign in by hand once and save the browser session for flows with `storage_state: <name>`."""
+    cfg = load_config()
+    proj = cfg.projects.get(project)
+    if proj is None or proj.web is None:
+        console.print(f"[red]'{project}' is not a web project.[/]")
+        raise typer.Exit(code=1)
+    servers = ServerFixtureManager(cfg.workspace_root)
+    ok, msg = servers.ensure_web_server(proj)
+    if not ok:
+        console.print(f"[red]{msg}[/]")
+        raise typer.Exit(code=1)
+    out = resolve_storage_state(cfg.root_dir, name or project)
+    try:
+        save_storage_state(
+            proj.web,
+            resolve_project_dir(cfg.workspace_root, proj.path),
+            out,
+            wait_for_user=lambda: console.input("Sign in in the browser window, then press Enter here... "),
+        )
+    finally:
+        servers.stop_non_persistent(cfg.projects)
+    console.print(f"[green]Saved session (contains cookies, gitignored):[/] {out}")
 
 
 @app.command()

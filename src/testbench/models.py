@@ -157,6 +157,8 @@ class FlowSpec(BaseModel):
     )
     timeout_sec: int = 180
     privacy_blur: bool = False
+    privacy_blur_video: bool = False
+    storage_state: str | None = None  # web only: saved sign-in from `tb web-login`
     visual_diff_threshold_pct: float = 8.0
     source_file: str = ""
 
@@ -231,6 +233,8 @@ class FlowRunResult(BaseModel):
     video_file: str | None = None
     screenshots: list[str] = Field(default_factory=list)
     ui_dump_file: str | None = None
+    privacy_blurred: bool = False
+    video_privacy_blurred: bool = False
     video_audit: VideoAuditResult = Field(default_factory=VideoAuditResult)
     visual_diff: VisualDiffResult = Field(default_factory=VisualDiffResult)
     artifact_audit: ArtifactAuditResult = Field(default_factory=ArtifactAuditResult)

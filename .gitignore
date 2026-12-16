@@ -40,3 +40,6 @@ GEMINI.md
 /.gemini/
 /tmp/
 # <<< agent-workflow project kit <<<
+
+# Saved browser sessions from `tb web-login` (cookies)
+config/auth/

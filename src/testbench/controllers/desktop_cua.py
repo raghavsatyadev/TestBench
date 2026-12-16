@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import subprocess
 import time
@@ -10,8 +11,13 @@ from typing import Any
 
 from testbench.models import BenchConfig, DesktopConfig, FlowStep
 
-_IGNORE_OWNER_HINTS = (
-    "chrome", "msedge", "firefox", "code", "idea64", "t3", "windowsterminal", "powershell", "pwsh", "explorer"
+# cua-driver window records carry only pid + title, so other tools are recognised by image name and title suffix
+_OTHER_IMAGES = (
+    "explorer.exe", "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "code.exe", "idea64.exe",
+    "studio64.exe", "windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "notepad.exe",
+)
+_OTHER_TITLE_SUFFIXES = (
+    "- file explorer", "- google chrome", "- microsoft edge", "- mozilla firefox", "- visual studio code",
 )
 
 
@@ -22,6 +28,9 @@ class DesktopCuaController:
         self.cfg = cfg
         self.cua = cfg.tools.cua_driver
         self._spawned_procs: list[subprocess.Popen[bytes]] = []
+        self._images: dict[int, str] = {}
+        self._expected_image: dict[str, str] = {}  # window title -> exe name of the configured app
+        self._launched_pid: dict[str, int] = {}
 
     def _call_cua(self, tool: str, params: dict[str, Any] | None = None, timeout: int = 25) -> tuple[bool, str]:
         proc = subprocess.run(
@@ -52,36 +61,61 @@ class DesktopCuaController:
                 return data.get("windows") or data.get("_legacy_windows") or []
         return []
 
-    def find_window(self, title_substring: str) -> dict[str, Any] | None:
-        """Find best matching native app window: prefer exact title, avoid browser/editor tabs and tray menus."""
-        needle = title_substring.strip().lower()
-        exact: list[dict[str, Any]] = []
-        app_sub: list[dict[str, Any]] = []
-        fallback: list[dict[str, Any]] = []
+    def _image_name(self, pid: int) -> str:
+        """Lower-cased exe name for a pid (cached; the recorder looks windows up twice a second)."""
+        if pid not in self._images:
+            try:
+                out = subprocess.run(
+                    ["tasklist", "/FO", "CSV", "/NH"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+                ).stdout
+                for row in csv.reader(out.splitlines()):
+                    if len(row) > 1 and row[1].isdigit():
+                        self._images[int(row[1])] = row[0].lower()
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self._images.setdefault(pid, "")
+        return self._images[pid]
 
-        for w in self.list_windows():
-            title = str(w.get("title", "")).strip()
-            t_low = title.lower()
+    def find_window(self, title_substring: str) -> dict[str, Any] | None:
+        """Best native app window: launched PID, then the configured exe, then an exact title.
+
+        Browsers, editors, terminals, File Explorer and tray menus are never returned. A partial title
+        from another process only counts when no exe is configured for that title.
+        """
+        needle = title_substring.strip().lower()
+        expected = self._expected_image.get(needle)
+        launched = self._launched_pid.get(needle)
+        matches: list[tuple[int, int, dict[str, Any]]] = []
+
+        for order, w in enumerate(self.list_windows()):
+            t_low = str(w.get("title", "")).replace("\u200b", "").strip().lower()
             if not t_low or needle not in t_low:
                 continue
             if t_low.endswith(" menu") and not needle.endswith(" menu"):
                 continue
-            owner = str(w.get("app_name") or w.get("process_name") or w.get("owner") or "").lower()
-            is_other_tool = any(h in owner for h in _IGNORE_OWNER_HINTS)
-            if t_low == needle and not is_other_tool:
-                exact.append(w)
-            elif not is_other_tool:
-                app_sub.append(w)
+            pid = int(w.get("pid") or 0)
+            image = self._image_name(pid) if pid else ""
+            if image in _OTHER_IMAGES or image.startswith("t3") or t_low.endswith(_OTHER_TITLE_SUFFIXES):
+                continue
+            if launched and pid == launched:
+                rank = 0
+            elif expected and image == expected:
+                rank = 1 if t_low == needle else 2
+            elif t_low == needle:
+                rank = 3
+            elif not expected:
+                rank = 4
             else:
-                fallback.append(w)
-
-        for bucket in (exact, app_sub, fallback):
-            if bucket:
-                return bucket[0]
-        return None
+                continue
+            matches.append((rank, order, w))
+        return min(matches, key=lambda m: m[:2])[2] if matches else None
 
     def ensure_app_ready(self, desktop: DesktopConfig, wait_sec: int = 15) -> tuple[bool, str]:
         """Reuse an already-open logged-in window, or launch exe_path if closed."""
+        key = desktop.window_title.strip().lower()
+        if desktop.exe_path:
+            self._expected_image[key] = Path(desktop.exe_path).name.lower()
         win = self.find_window(desktop.window_title)
         if win:
             if win.get("window_id") is not None:
@@ -95,6 +129,8 @@ class DesktopCuaController:
                 stderr=subprocess.PIPE,
             )
             self._spawned_procs.append(proc)
+            self._launched_pid[key] = proc.pid
+            self._images.clear()  # Windows reuses pids; re-read after a launch
             deadline = time.time() + wait_sec
             while time.time() < deadline:
                 win = self.find_window(desktop.window_title)

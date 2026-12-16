@@ -17,7 +17,7 @@ from testbench.controllers.artemis_client import ArtemisBridge
 from testbench.controllers.desktop_cua import DesktopCuaController
 from testbench.controllers.mobly_android import DeviceSafetyError, SafeAndroidController
 from testbench.controllers.server_fixture import ServerFixtureManager
-from testbench.controllers.web_playwright import run_web_flow
+from testbench.controllers.web_playwright import resolve_storage_state, run_web_flow
 from testbench.drivers.android_steps import run_androidworld_steps
 from testbench.drivers.desktop_runner import run_desktop_flow
 from testbench.drivers.maestro_driver import run_maestro_flow
@@ -190,8 +190,13 @@ class JourneyRunner:
         started: datetime,
     ) -> FlowRunResult:
         assert project.web is not None
-        srv_ok, srv_msg = self.servers.ensure_web_server(project)
+        state = resolve_storage_state(self.cfg.root_dir, flow.storage_state)
+        if state and not state.exists():
+            srv_ok, srv_msg = False, f"No saved sign-in at {state}. Run `uv run tb web-login -p {project.id}`."
+        else:
+            srv_ok, srv_msg = self.servers.ensure_web_server(project)
         if not srv_ok:
+            verdict = Verdict.SKIPPED if state and not state.exists() else Verdict.FAIL
             now = datetime.now()
             return FlowRunResult(
                 flow_id=flow.id,
@@ -205,8 +210,8 @@ class JourneyRunner:
                 started_at=started,
                 finished_at=now,
                 duration_sec=round((now - started).total_seconds(), 2),
-                runner_verdict=Verdict.FAIL,
-                final_verdict=Verdict.FAIL,
+                runner_verdict=verdict,
+                final_verdict=verdict,
                 error_message=srv_msg,
             )
 
@@ -218,6 +223,7 @@ class JourneyRunner:
             steps=flow.steps,
             artifacts_dir=artifacts_dir,
             mobile_viewport=mobile,
+            storage_state=state,
         )
         video_file: str | None = None
         if out.get("video_file"):

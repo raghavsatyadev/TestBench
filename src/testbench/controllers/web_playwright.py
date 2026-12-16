@@ -7,7 +7,7 @@ import socketserver
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from playwright.sync_api import Browser, sync_playwright
 
@@ -53,17 +53,51 @@ class _LocalStaticServer:
             self._httpd.server_close()
 
 
-def _launch_browser(pw: Any, width: int, height: int) -> Browser:
+def resolve_storage_state(root_dir: Path, value: str | None) -> Path | None:
+    """`storage_state: deskdeck` -> config/auth/deskdeck.json; a path with a suffix is taken as written."""
+    if not value:
+        return None
+    given = Path(value)
+    return root_dir / given if given.suffix else root_dir / "config" / "auth" / f"{value}.json"
+
+
+def save_storage_state(
+    web: WebConfig,
+    project_root: Path,
+    out_path: Path,
+    wait_for_user: Callable[[], object],
+) -> None:
+    """Open a visible browser, let the user sign in by hand, then save cookies + localStorage."""
+
+    def _login(base_url: str) -> None:
+        with sync_playwright() as pw:
+            browser = _launch_browser(pw, 1366, 860, headless=False)
+            context = browser.new_context(ignore_https_errors=web.ignore_https_errors, no_viewport=True)
+            context.new_page().goto(base_url, wait_until="domcontentloaded")
+            wait_for_user()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            context.storage_state(path=str(out_path))
+            browser.close()
+
+    if web.local_serve_dir and web.local_port:
+        with _LocalStaticServer(project_root / web.local_serve_dir, web.local_port) as local_url:
+            _login(local_url)
+    else:
+        _login(web.base_url)
+
+
+def _launch_browser(pw: Any, width: int, height: int, headless: bool = True) -> Browser:
     """Launch Playwright Chromium, falling back to system Chrome or Edge with exact 1x scale & window size."""
     launch_args = [
         "--force-device-scale-factor=1",
         f"--window-size={width},{height}",
-        "--hide-scrollbars",
     ]
+    if headless:
+        launch_args.append("--hide-scrollbars")
     for kwargs in (
-        {"headless": True, "args": launch_args},
-        {"headless": True, "channel": "chrome", "args": launch_args},
-        {"headless": True, "channel": "msedge", "args": launch_args},
+        {"headless": headless, "args": launch_args},
+        {"headless": headless, "channel": "chrome", "args": launch_args},
+        {"headless": headless, "channel": "msedge", "args": launch_args},
     ):
         try:
             return pw.chromium.launch(**kwargs)
@@ -78,6 +112,7 @@ def run_web_flow(
     steps: list[FlowStep],
     artifacts_dir: Path,
     mobile_viewport: bool = False,
+    storage_state: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a Playwright flow, recording video, screenshots, console & failed network logs."""
     shots_dir = artifacts_dir / "screenshots"
@@ -107,6 +142,7 @@ def run_web_flow(
                 ignore_https_errors=web.ignore_https_errors,
                 record_video_dir=str(video_dir),
                 record_video_size=viewport,
+                storage_state=str(storage_state) if storage_state else None,
             )
             page = context.new_page()
             page.on("console", lambda m: console_logs.append(f"[{m.type.upper()}] {m.text}"))

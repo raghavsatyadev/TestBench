@@ -150,7 +150,7 @@ class AndroidWorldClient:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         res = self.call_tool("get_ui", {"serial": serial})
         text = self._extract_text(res)
-        if text:
+        if text and not (res or {}).get("isError"):
             out_path.write_text(text, encoding="utf-8")
             return text
         for attempt in range(2):
@@ -201,8 +201,8 @@ class AndroidWorldClient:
         return self._extract_text(res)
 
     def tap(self, serial: str, x: int, y: int) -> None:
-        if self.call_tool("tap", {"serial": serial, "x": x, "y": y}) is None:
-            subprocess.run([self.adb_path, "-s", serial, "shell", "input", "tap", str(x), str(y)], timeout=10)
+        """Tap at pixel coordinates. Always adb: the MCP `tap` tool takes dp."""
+        subprocess.run([self.adb_path, "-s", serial, "shell", "input", "tap", str(x), str(y)], timeout=10)
 
     def open_app(self, serial: str, package: str, activity: str | None = None) -> bool:
         if self.call_tool("open_app", {"serial": serial, "package": package}) is not None:
