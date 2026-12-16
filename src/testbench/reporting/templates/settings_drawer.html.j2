@@ -36,13 +36,19 @@
           <input id="new-proj-id" class="text-input mono" placeholder="project-id (e.g. myapp)" />
           <input id="new-proj-name" class="text-input" placeholder="Display Name (e.g. MyApp)" />
           <input id="new-proj-path" class="text-input mono" placeholder="Folder path (relative or full)" />
-          <select id="new-proj-arch" class="text-input">
-            <option value="cmp_full">Android / CMP App</option>
-            <option value="cmp_paired">Paired Mobile + Desktop</option>
-            <option value="web_static">Website / Web App</option>
-            <option value="cmp_desktop">Desktop App</option>
-            <option value="setup_kit">CLI / Static Repo</option>
-          </select>
+          <div class="m3-select" id="new-proj-arch-select" data-value="cmp_full">
+            <button type="button" class="m3-select-trigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="m3-select-label">Android / CMP App</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="m3-select-menu" role="listbox" hidden>
+              <button type="button" class="m3-select-opt selected" role="option" data-val="cmp_full"><span>Android / CMP App</span><span>&#10003;</span></button>
+              <button type="button" class="m3-select-opt" role="option" data-val="cmp_paired"><span>Paired Mobile + Desktop</span><span></span></button>
+              <button type="button" class="m3-select-opt" role="option" data-val="web_static"><span>Website / Web App</span><span></span></button>
+              <button type="button" class="m3-select-opt" role="option" data-val="cmp_desktop"><span>Desktop App</span><span></span></button>
+              <button type="button" class="m3-select-opt" role="option" data-val="setup_kit"><span>CLI / Static Repo</span><span></span></button>
+            </div>
+          </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
           <button type="button" class="btn" id="cancel-add-proj">Cancel</button>
@@ -235,13 +241,57 @@
     });
   });
 
+  // Custom M3E dropdown behavior (zero native OS <select>)
+  const initCustomSelect = (rootEl) => {
+    if (!rootEl) return;
+    const trigger = rootEl.querySelector(".m3-select-trigger");
+    const label = rootEl.querySelector(".m3-select-label");
+    const menu = rootEl.querySelector(".m3-select-menu");
+    const opts = Array.from(rootEl.querySelectorAll(".m3-select-opt"));
+    const close = () => {
+      rootEl.classList.remove("open");
+      menu.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    };
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      document.querySelectorAll(".m3-select.open").forEach((el) => {
+        el.classList.remove("open");
+        el.querySelector(".m3-select-menu").hidden = true;
+        el.querySelector(".m3-select-trigger").setAttribute("aria-expanded", "false");
+      });
+      if (willOpen) {
+        rootEl.classList.add("open");
+        menu.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+      }
+    });
+    opts.forEach((opt) => {
+      opt.addEventListener("click", (e) => {
+        e.stopPropagation();
+        rootEl.dataset.value = opt.dataset.val;
+        label.textContent = opt.querySelector("span").textContent;
+        opts.forEach((o) => {
+          const sel = o === opt;
+          o.classList.toggle("selected", sel);
+          o.querySelectorAll("span")[1].textContent = sel ? "\u2713" : "";
+        });
+        close();
+      });
+    });
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  };
+  initCustomSelect(document.getElementById("new-proj-arch-select"));
+
   document.getElementById("toggle-add-proj").addEventListener("click", () => { addBox.hidden = !addBox.hidden; });
   document.getElementById("cancel-add-proj").addEventListener("click", () => { addBox.hidden = true; });
   document.getElementById("confirm-add-proj").addEventListener("click", async () => {
     const id = document.getElementById("new-proj-id").value.trim();
     const name = document.getElementById("new-proj-name").value.trim() || id;
     const path = document.getElementById("new-proj-path").value.trim() || name;
-    const archetype = document.getElementById("new-proj-arch").value;
+    const archetype = document.getElementById("new-proj-arch-select").dataset.value || "cmp_full";
     if (!id) { showBanner("Enter a project ID first.", "fail"); return; }
     const res = await fetch("/api/settings/project-paths", {
       method: "POST",

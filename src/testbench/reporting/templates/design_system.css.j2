@@ -316,6 +316,77 @@ code, pre, .mono { font-family: var(--font-mono); }
 }
 .muted { color: var(--md-on-surface-variant); font-size: 13px; }
 
+/* Custom Material 3 Expressive Dropdown (replaces native OS <select>) */
+.m3-select {
+  position: relative;
+  width: 100%;
+}
+.m3-select-trigger {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.m3-select-trigger:hover { background: var(--md-surface-container); }
+.m3-select-trigger:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 1px; border-color: transparent; }
+.m3-select-trigger svg { flex-shrink: 0; transition: transform 200ms var(--ease-spring); color: var(--md-on-surface-variant); }
+.m3-select.open .m3-select-trigger { border-color: var(--md-primary); }
+.m3-select.open .m3-select-trigger svg { transform: rotate(180deg); color: var(--md-primary); }
+.m3-select-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 120;
+  background: var(--md-surface-high);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-modal);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.m3-select-menu[hidden] { display: none; }
+.m3-select-opt {
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.m3-select-opt:hover { background: var(--md-surface-highest); }
+.m3-select-opt.selected {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  font-weight: 700;
+}
+
 /* Mobile Responsiveness (390px / 412px zero overflow) */
 @media (max-width: 720px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
