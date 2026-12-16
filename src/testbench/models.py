@@ -156,6 +156,8 @@ class FlowSpec(BaseModel):
         ]
     )
     timeout_sec: int = 180
+    privacy_blur: bool = False
+    visual_diff_threshold_pct: float = 8.0
 
 
 class VideoFinding(BaseModel):
@@ -174,6 +176,15 @@ class VideoAuditResult(BaseModel):
     findings: list[VideoFinding] = Field(default_factory=list)
     keyframes: list[str] = Field(default_factory=list)
     contact_sheet: str | None = None
+    escalated_cloud: bool = False
+
+
+class VisualDiffResult(BaseModel):
+    status: Literal["MATCH", "REGRESSION", "BASELINE_CREATED", "NO_BASELINE", "SKIPPED"] = "SKIPPED"
+    diff_pct: float = 0.0
+    threshold_pct: float = 8.0
+    baseline_path: str | None = None
+    diff_image_path: str | None = None
 
 
 class LaymanDiagnosis(BaseModel):
@@ -211,6 +222,7 @@ class FlowRunResult(BaseModel):
     screenshots: list[str] = Field(default_factory=list)
     ui_dump_file: str | None = None
     video_audit: VideoAuditResult = Field(default_factory=VideoAuditResult)
+    visual_diff: VisualDiffResult = Field(default_factory=VisualDiffResult)
     diagnosis: LaymanDiagnosis | None = None
     diff_vs_prev: Literal["NEW_FAIL", "FIXED", "PERSISTENT_FAIL", "UNCHANGED", "NEW"] = "NEW"
     metrics: dict[str, Any] = Field(default_factory=dict)

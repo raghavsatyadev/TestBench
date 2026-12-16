@@ -100,19 +100,22 @@ class LaymanExplainer:
     def _call_ollama(self, flow: FlowSpec, result: FlowRunResult, excerpt: str) -> LaymanDiagnosis | None:
         url = f"{self.cfg.tools.ollama_url.rstrip('/')}/api/chat"
         prompt = (
-            "You are explaining a software test failure to a busy product owner in CLEAR, SIMPLE LAYMAN LANGUAGE "
-            "(avoid dense jargon; explain what a normal person using the app would notice and why it broke).\n\n"
+            "Explain this test failure in PLAIN, SHORT, DIRECT ENGLISH for the app owner.\n"
+            "STRICT RULES:\n"
+            "- No analogies, no filler, no AI jargon, no long paragraphs.\n"
+            "- Each field must be 1 short sentence (max 22 words).\n"
+            "- Say clearly what broke for a normal user, why it happened, and which component to fix.\n\n"
             f"App: {result.project_name}\n"
-            f"User Journey: {flow.name} ({flow.journey})\n"
+            f"Journey: {flow.name} ({flow.journey})\n"
             f"Device: {result.device_name}\n"
             f"Status: {result.final_verdict.value}\n"
-            f"Runner Error: {result.error_message[:800]}\n"
-            f"Independent Video Audit: {result.video_audit.verdict.value} — {result.video_audit.summary}\n"
-            f"Target Component Tags: {', '.join(flow.component_tags)}\n"
-            f"Component Log Excerpt:\n{excerpt[:1800]}\n\n"
-            "Return ONLY compact JSON with keys:\n"
-            '{"what_user_tried":"...","what_happened":"...","why_in_layman_terms":"...",'
-            '"suspected_component":"...","suggested_fix":"..."}'
+            f"Error: {result.error_message[:600]}\n"
+            f"Video Check: {result.video_audit.verdict.value} — {result.video_audit.summary}\n"
+            f"Component Tags: {', '.join(flow.component_tags)}\n"
+            f"Log Snippet:\n{excerpt[:1400]}\n\n"
+            "Return ONLY compact JSON:\n"
+            '{"what_user_tried":"<=18 words","what_happened":"<=20 words","why_in_layman_terms":"<=25 words",'
+            '"suspected_component":"short component/file name","suggested_fix":"<=22 words"}'
         )
 
         for model in (self.cfg.tools.explainer_model, self.cfg.tools.fallback_explainer_model):

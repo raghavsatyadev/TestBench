@@ -9,15 +9,27 @@
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
-  header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:28px; flex-wrap:wrap; gap:12px; }
+  header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:24px; flex-wrap:wrap; gap:12px; }
   h1 { margin:0; font-size:1.75rem; letter-spacing:-0.02em; }
   .sub { color:var(--muted); font-size:0.95rem; margin-top:4px; }
-  .date-section { margin-bottom: 28px; }
-  .date-header { font-size:1.15rem; font-weight:700; color:var(--accent); margin:0 0 12px; display:flex; align-items:center; gap:10px; }
-  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; text-decoration:none; color:inherit; display:block; transition: border-color .15s, transform .15s; }
+  .insights { display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap:14px; margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; min-width:0; overflow-x:auto; }
+  .panel h3 { margin:0 0 10px; font-size:0.9rem; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em; }
+  table { width:100%; border-collapse:collapse; font-size:0.84rem; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; }
+  .date-section { margin-bottom: 24px; }
+  .date-header { font-size:1.1rem; font-weight:700; color:var(--accent); margin:0 0 10px; display:flex; align-items:center; gap:10px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:15px; text-decoration:none; color:inherit; display:block; transition: border-color .15s, transform .15s; min-height:44px; }
   .card:hover { border-color:var(--accent); transform: translateY(-2px); }
-  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  @media (max-width: 600px) {
+    .wrap { padding: 16px 12px 48px; }
+    h1 { font-size: 1.35rem; }
+    .sub { font-size: 0.85rem; }
+    .insights, .grid { grid-template-columns: 1fr; }
+  }
   .run-id { font-weight:700; font-size:1rem; }
   .tier { font-size:0.75rem; text-transform:uppercase; padding:2px 8px; border-radius:999px; background:#1f2937; color:var(--muted); border:1px solid var(--border); }
   .meta { color:var(--muted); font-size:0.85rem; margin:6px 0 12px; }
@@ -37,9 +49,60 @@
   <header>
     <div>
       <h1>TestBench — Date-Wise E2E Reports</h1>
-      <div class="sub">Mobly + Maestro + Playwright + CUA + AndroidWorld + Artemis • Independent Video Proof &amp; Layman Diagnosis</div>
+      <div class="sub">Mobly + Maestro + Playwright + CUA + AndroidWorld + Artemis • Independent Video Proof, Perf Telemetry &amp; Layman Diagnosis</div>
     </div>
   </header>
+
+  {% if chart_pts or flaky_flows %}
+  <div class="insights">
+    {% if chart_pts %}
+    <div class="panel">
+      <h3>Pass-Rate Trend (Last {{ chart_pts|length }} Runs)</h3>
+      <svg viewBox="0 0 640 175" style="width:100%;height:auto;">
+        <line x1="35" y1="25" x2="610" y2="25" stroke="#263042" stroke-dasharray="3,3" />
+        <line x1="35" y1="82" x2="610" y2="82" stroke="#263042" stroke-dasharray="3,3" />
+        <line x1="35" y1="140" x2="610" y2="140" stroke="#263042" />
+        <text x="6" y="29" fill="#8b949e" font-size="10">100%</text>
+        <text x="12" y="86" fill="#8b949e" font-size="10">50%</text>
+        <text x="18" y="144" fill="#8b949e" font-size="10">0%</text>
+        {% if chart_pts|length > 1 %}
+        <polyline fill="none" stroke="#58a6ff" stroke-width="2.5"
+          points="{% for pt in chart_pts %}{{ pt.x }},{{ pt.y }} {% endfor %}" />
+        {% endif %}
+        {% for pt in chart_pts %}
+        <a href="{{ pt.href }}">
+          <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="5" fill="{{ '#3fb950' if pt.pass_pct >= 90 else ('#e3b341' if pt.pass_pct >= 60 else '#f85149') }}" />
+          <title>{{ pt.run_date }} {{ pt.run_id }}: {{ pt.pass_pct }}% pass{% if pt.avg_launch_ms %} (avg launch {{ pt.avg_launch_ms|int }}ms){% endif %}</title>
+          <text x="{{ pt.x }}" y="160" text-anchor="middle" fill="#8b949e" font-size="9">{{ pt.run_id[-6:] }}</text>
+        </a>
+        {% endfor %}
+      </svg>
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h3>Flake &amp; False-Green Watchlist</h3>
+      {% if flaky_flows %}
+      <table>
+        <thead><tr><th>Project / Flow</th><th>FG</th><th>Flaky</th><th>Fail</th><th>Latest</th></tr></thead>
+        <tbody>
+        {% for f in flaky_flows %}
+          <tr>
+            <td><strong>{{ f.project }}</strong><br/><span style="color:var(--muted);font-size:0.78rem;">{{ f.flow }}</span></td>
+            <td style="color:#d2a8ff;">{{ f.false_green }}</td>
+            <td style="color:#e3b341;">{{ f.flaky }}</td>
+            <td style="color:#ff7b72;">{{ f.fails }}</td>
+            <td><span class="tier">{{ f.latest }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="sub" style="margin:0;">Zero flaky or oscillating journeys detected across recorded runs.</p>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
 
   {% if not grouped_dates %}
     <p class="sub">No runs recorded yet. Run <code>tb run</code> to generate your first date-wise report.</p>
@@ -55,7 +118,7 @@
           <span class="run-id">{{ run.run_id }}</span>
           <span class="tier">{{ run.tier }}</span>
         </div>
-        <div class="meta">{{ run.started_at }} • {{ run.projects_count }} project(s) • {{ run.duration_sec }}s</div>
+        <div class="meta">{{ run.started_at }} • {{ run.projects_count }} project(s) • {{ run.duration_sec }}s{% if run.avg_launch_ms %} • Avg launch {{ run.avg_launch_ms|int }}ms{% endif %}</div>
         <div class="bar"><div class="bar-fill" style="width: {{ run.pass_pct }}%"></div></div>
         <div class="pills">
           <span class="pill p-pass">✓ {{ run.counts.PASS }} Pass</span>

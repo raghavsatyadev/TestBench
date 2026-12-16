@@ -77,6 +77,7 @@ def _prepare_view_rows(results: list[FlowRunResult], run_dir: Path) -> list[dict
                 "video_href": _rel_href(r.video_file, run_dir),
                 "log_href": _rel_href(r.component_log_file, run_dir),
                 "contact_sheet_href": _rel_href(r.video_audit.contact_sheet, run_dir),
+                "visual_diff_href": _rel_href(r.visual_diff.diff_image_path, run_dir),
                 "screenshot_hrefs": [h for s in r.screenshots if (h := _rel_href(s, run_dir))],
                 "keyframe_hrefs": [h for k in r.video_audit.keyframes if (h := _rel_href(k, run_dir))],
                 "log_preview": log_preview,
@@ -187,9 +188,11 @@ def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path
 
 
 def rebuild_date_index(reports_root: Path) -> Path:
-    """Scan all YYYY-MM-DD/run-*/summary.json files and render master reports/index.html."""
+    """Scan all YYYY-MM-DD/run-*/summary.json files and render master reports/index.html with trends & flake tracker."""
     reports_root.mkdir(parents=True, exist_ok=True)
     grouped: dict[str, list[dict[str, Any]]] = {}
+    trend_points: list[dict[str, Any]] = []
+    flow_history: dict[tuple[str, str, str], list[str]] = {}
 
     for s_path in sorted(reports_root.glob("**/summary.json"), reverse=True):
         try:
@@ -197,31 +200,78 @@ def rebuild_date_index(reports_root: Path) -> Path:
             run_date = str(data.get("run_date", "unknown"))
             results = data.get("results", [])
             counts: dict[str, int] = {v.value: 0 for v in Verdict}
+            launch_vals: list[float] = []
             for r in results:
                 v = str(r.get("final_verdict", "ERROR"))
                 counts[v] = counts.get(v, 0) + 1
+                lm = (r.get("metrics") or {}).get("launch_ms")
+                if isinstance(lm, (int, float)):
+                    launch_vals.append(float(lm))
+                fkey = (str(r.get("project_name", "")), str(r.get("flow_name", "")), str(r.get("flow_id", "")))
+                flow_history.setdefault(fkey, []).append(v)
+
             total = max(1, len(results) - counts["SKIPPED"])
             pass_pct = round(100.0 * (counts["PASS"] + counts["FLAKY"]) / total, 1) if results else 0.0
+            avg_launch = round(sum(launch_vals) / len(launch_vals), 0) if launch_vals else None
             rel_link = Path(os.path.relpath(s_path.with_name("index.html"), reports_root)).as_posix()
-            grouped.setdefault(run_date, []).append(
-                {
-                    "run_id": data.get("run_id"),
-                    "started_at": str(data.get("started_at", ""))[:19].replace("T", " "),
-                    "duration_sec": data.get("duration_sec", 0),
-                    "tier": data.get("tier", "smoke"),
-                    "total": len(results),
-                    "counts": counts,
-                    "pass_pct": pass_pct,
-                    "href": rel_link,
-                    "projects_count": len({r.get("project_id") for r in results}),
-                }
-            )
+            run_row = {
+                "run_id": data.get("run_id"),
+                "run_date": run_date,
+                "started_at": str(data.get("started_at", ""))[:19].replace("T", " "),
+                "duration_sec": data.get("duration_sec", 0),
+                "tier": data.get("tier", "smoke"),
+                "total": len(results),
+                "counts": counts,
+                "pass_pct": pass_pct,
+                "avg_launch_ms": avg_launch,
+                "href": rel_link,
+                "projects_count": len({r.get("project_id") for r in results}),
+            }
+            grouped.setdefault(run_date, []).append(run_row)
+            trend_points.append(run_row)
         except Exception:
             continue
 
+    # Chronological order (oldest -> newest) for SVG trend chart (up to last 14 runs)
+    trend_chrono = list(reversed(trend_points[:14]))
+    chart_pts: list[dict[str, Any]] = []
+    n_pts = len(trend_chrono)
+    for idx, pt in enumerate(trend_chrono):
+        x = 40 + (idx * (560 / max(1, n_pts - 1))) if n_pts > 1 else 320
+        y = 140 - (pt["pass_pct"] * 1.15)
+        chart_pts.append({"x": round(x, 1), "y": round(y, 1), **pt})
+
+    # Flake & instability tracker across runs
+    flaky_flows: list[dict[str, Any]] = []
+    for (pname, fname, fid), verdicts in flow_history.items():
+        flaky_hits = verdicts.count("FLAKY")
+        fg_hits = verdicts.count("FALSE_GREEN")
+        fail_hits = verdicts.count("FAIL") + verdicts.count("ERROR")
+        pass_hits = verdicts.count("PASS")
+        oscillating = pass_hits > 0 and (fail_hits > 0 or fg_hits > 0)
+        if flaky_hits > 0 or fg_hits > 0 or oscillating:
+            flaky_flows.append(
+                {
+                    "project": pname,
+                    "flow": fname,
+                    "flow_id": fid,
+                    "runs": len(verdicts),
+                    "flaky": flaky_hits,
+                    "false_green": fg_hits,
+                    "fails": fail_hits,
+                    "passes": pass_hits,
+                    "latest": verdicts[0],
+                }
+            )
+    flaky_flows.sort(key=lambda x: (x["false_green"] * 3 + x["flaky"] * 2 + x["fails"]), reverse=True)
+
     templates_dir = Path(__file__).parent / "templates"
     env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
-    html = env.get_template("dashboard.html.j2").render(grouped_dates=sorted(grouped.items(), reverse=True))
+    html = env.get_template("dashboard.html.j2").render(
+        grouped_dates=sorted(grouped.items(), reverse=True),
+        chart_pts=chart_pts,
+        flaky_flows=flaky_flows[:12],
+    )
     out = reports_root / "index.html"
     out.write_text(html, encoding="utf-8")
     return out

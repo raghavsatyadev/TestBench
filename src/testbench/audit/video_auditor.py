@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -159,9 +160,10 @@ def _parse_json_block(text: str) -> dict[str, Any] | None:
 class IndependentVideoAuditor:
     """Blindly inspects recorded video keyframes against expected visual outcomes."""
 
-    def __init__(self, cfg: BenchConfig, use_vlm: bool = True) -> None:
+    def __init__(self, cfg: BenchConfig, use_vlm: bool = True, escalate_cloud: bool = False) -> None:
         self.cfg = cfg
         self.use_vlm = use_vlm
+        self.escalate_cloud = escalate_cloud
 
     def audit_result(self, flow: FlowSpec, result: FlowRunResult, artifacts_dir: Path) -> VideoAuditResult:
         """Audit video/screenshots WITHOUT looking at runner_verdict; detect FALSE_GREEN."""
@@ -192,6 +194,13 @@ class IndependentVideoAuditor:
             vlm_audit.findings.extend(blank_findings)
             if blank_findings and vlm_audit.verdict == VideoVerdict.VERIFIED:
                 vlm_audit.verdict = VideoVerdict.DISPUTED
+            if self.escalate_cloud and vlm_audit.verdict in (VideoVerdict.DISPUTED, VideoVerdict.FAILED):
+                cloud = self._call_cloud_gemini_vision(flow, frames, sheet)
+                if cloud is not None:
+                    cloud.keyframes = kf_paths
+                    cloud.contact_sheet = sheet_str
+                    cloud.escalated_cloud = True
+                    return cloud
             return vlm_audit
 
         # Deterministic visual fallback when Ollama is unavailable or --no-vlm is passed
@@ -248,15 +257,16 @@ class IndependentVideoAuditor:
         forbidden = "\n".join(f"- {f}" for f in flow.forbidden_visuals)
 
         prompt = (
-            "You are an INDEPENDENT QA video auditor. You do NOT know if the automated test script "
-            "claimed pass or fail. Judge ONLY from the provided chronological UI frames (contact sheet + final screen).\n\n"
-            f"Journey tested: {flow.name} ({flow.journey})\n"
-            f"Expected visual proof of success:\n{expectations}\n\n"
-            f"Must NOT appear:\n{forbidden}\n\n"
-            "Respond strictly as compact JSON with keys:\n"
-            '{"verdict":"VERIFIED|DISPUTED|FAILED","confidence":0.0-1.0,"summary":"1-2 plain English sentences",'
+            "You are an independent QA video reviewer. You do not know if the script passed or failed. "
+            "Judge ONLY from the chronological frames (contact sheet + final screen). "
+            "Be brief and plain — 1 short sentence (max 22 words), no jargon or filler.\n\n"
+            f"Journey: {flow.name} ({flow.journey})\n"
+            f"Must show:\n{expectations}\n\n"
+            f"Must NOT show:\n{forbidden}\n\n"
+            "Return ONLY compact JSON:\n"
+            '{"verdict":"VERIFIED|DISPUTED|FAILED","confidence":0.0-1.0,"summary":"<=22 words plain English",'
             '"matched_expectations":[...],"missed_expectations":[...],'
-            '"findings":[{"timestamp_sec":0.0,"observation":"...","severity":"info|warning|error"}]}'
+            '"findings":[{"timestamp_sec":0.0,"observation":"<=18 words","severity":"info|warning|error"}]}'
         )
         payload = {
             "model": model,
@@ -297,11 +307,82 @@ class IndependentVideoAuditor:
         except Exception:
             return None
 
+    def _call_cloud_gemini_vision(
+        self,
+        flow: FlowSpec,
+        frames: list[tuple[float, Path]],
+        sheet: Path | None,
+    ) -> VideoAuditResult | None:
+        """Optional second-opinion cloud vision escalation when local VLM flags DISPUTED/FAILED (uses GEMINI_API_KEY env)."""
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            return None
+        model = os.environ.get("TESTBENCH_CLOUD_VISION_MODEL", "gemini-2.5-flash")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+
+        parts: list[dict[str, Any]] = []
+        expectations = "\n".join(f"- {e}" for e in (flow.visual_expectations or ["App UI loads cleanly"]))
+        parts.append(
+            {
+                "text": (
+                    f"Independent QA second-opinion audit for '{flow.name}' ({flow.journey}). "
+                    "Be brief and plain (max 22 words, no jargon).\n"
+                    f"Expected visual proof:\n{expectations}\n"
+                    'Return JSON: {"verdict":"VERIFIED|DISPUTED|FAILED","confidence":0.0-1.0,"summary":"<=22 words plain English",'
+                    '"matched_expectations":[],"missed_expectations":[],'
+                    '"findings":[{"timestamp_sec":0.0,"observation":"<=18 words","severity":"info|warning|error"}]}'
+                )
+            }
+        )
+        for p in ([sheet] if sheet and sheet.exists() else []) + ([frames[-1][1]] if frames else []):
+            parts.append(
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(p.read_bytes()).decode("ascii")}}
+            )
+
+        try:
+            with httpx.Client(timeout=60.0) as client:
+                resp = client.post(
+                    url,
+                    json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"}},
+                )
+            if resp.status_code != 200:
+                return None
+            text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = _parse_json_block(text)
+            if not parsed:
+                return None
+            raw_v = str(parsed.get("verdict", "DISPUTED")).upper()
+            verdict = VideoVerdict(raw_v) if raw_v in VideoVerdict._value2member_map_ else VideoVerdict.DISPUTED
+            findings = [
+                VideoFinding(
+                    timestamp_sec=f.get("timestamp_sec"),
+                    observation=str(f.get("observation", "")),
+                    severity=f.get("severity", "info") if f.get("severity") in ("info", "warning", "error") else "info",
+                )
+                for f in parsed.get("findings", [])
+                if isinstance(f, dict) and f.get("observation")
+            ]
+            return VideoAuditResult(
+                verdict=verdict,
+                model_used=f"cloud:{model}",
+                confidence=float(parsed.get("confidence", 0.85)),
+                summary=str(parsed.get("summary", "")),
+                matched_expectations=[str(x) for x in parsed.get("matched_expectations", [])],
+                missed_expectations=[str(x) for x in parsed.get("missed_expectations", [])],
+                findings=findings,
+                escalated_cloud=True,
+            )
+        except Exception:
+            return None
+
 
 def apply_independent_verdict(result: FlowRunResult, audit: VideoAuditResult) -> FlowRunResult:
     """Combine runner verdict with independent video proof to flag FALSE_GREEN catches."""
     result.video_audit = audit
-    if result.runner_verdict == Verdict.PASS and audit.verdict == VideoVerdict.FAILED:
+    has_blocking_dispute = audit.verdict == VideoVerdict.DISPUTED and (
+        bool(audit.missed_expectations) or any(f.severity == "error" for f in audit.findings)
+    )
+    if result.runner_verdict == Verdict.PASS and (audit.verdict == VideoVerdict.FAILED or has_blocking_dispute):
         result.final_verdict = Verdict.FALSE_GREEN
         result.error_message = (
             (result.error_message + "\n" if result.error_message else "")

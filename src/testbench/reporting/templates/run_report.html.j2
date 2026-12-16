@@ -25,10 +25,10 @@
   .diag-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:10px; margin-top:8px; font-size:0.9rem; }
   .diag-box { background:var(--panel); padding:10px 12px; border-radius:8px; }
   .diag-box strong { display:block; font-size:0.75rem; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
-  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; background:var(--card); padding:12px; border-radius:10px; border:1px solid var(--border); }
-  select, input[type=search] { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:0.88rem; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; background:var(--card); padding:10px; border-radius:10px; border:1px solid var(--border); }
+  select, input[type=search] { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 10px; font-size:0.9rem; min-height:40px; }
   .flow-card { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:14px; overflow:hidden; }
-  .flow-head { padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; cursor:pointer; }
+  .flow-head { padding:14px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; cursor:pointer; min-height:48px; }
   .flow-head:hover { background:rgba(88,166,255,.05); }
   .badge { font-size:0.75rem; font-weight:700; padding:3px 9px; border-radius:999px; display:inline-block; }
   .b-PASS { background:rgba(46,160,67,.2); color:#3fb950; }
@@ -39,11 +39,22 @@
   .b-diff-NEW_FAIL { background:#f85149; color:#fff; }
   .b-diff-FIXED { background:#2ea043; color:#fff; }
   .b-diff-PERSISTENT_FAIL { background:#9e6a03; color:#fff; }
-  .chip { font-size:0.75rem; padding:2px 8px; border-radius:6px; background:var(--panel); color:var(--muted); border:1px solid var(--border); }
-  .flow-body { display:none; padding:16px; border-top:1px solid var(--border); background:#11161f; }
+  .chip { font-size:0.75rem; padding:3px 8px; border-radius:6px; background:var(--panel); color:var(--muted); border:1px solid var(--border); max-width:100%; overflow-wrap:anywhere; }
+  .flow-body { display:none; padding:14px; border-top:1px solid var(--border); background:#11161f; }
   .flow-card.open .flow-body { display:block; }
-  .media-grid { display:grid; grid-template-columns: minmax(280px, 420px) 1fr; gap:16px; margin:12px 0; }
+  .media-grid { display:grid; grid-template-columns: minmax(260px, 420px) 1fr; gap:14px; margin:12px 0; }
   @media (max-width: 860px) { .media-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) {
+    .wrap { padding: 14px 10px 56px; }
+    h1 { font-size: 1.25rem; }
+    .kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .kpi { padding: 10px 12px; }
+    .kpi .num { font-size: 1.4rem; }
+    .controls select, .controls input[type=search] { width: 100%; flex: 1 1 100%; }
+    .diag-grid { grid-template-columns: 1fr; }
+    .shots img { height: 150px; }
+    video { max-height: 360px; }
+  }
   video { width:100%; max-height:420px; border-radius:10px; background:#000; border:1px solid var(--border); }
   .contact-sheet { width:100%; border-radius:10px; border:1px solid var(--border); }
   .shots { display:flex; gap:10px; overflow-x:auto; padding:8px 0; }
@@ -81,27 +92,23 @@
 
   {% if failures %}
   <section class="spotlight">
-    <h2>Plain-English Failure Summary ({{ failures|length }})</h2>
+    <h2>What Failed ({{ failures|length }}) — Plain Summary</h2>
     {% for row in failures %}
     {% set r = row.data %}
     <div class="diag-card {{ 'fg' if r.final_verdict.value == 'FALSE_GREEN' else '' }}">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
         <div>
-          <span class="badge b-{{ r.final_verdict.value }}">{{ r.final_verdict.value }}</span>
-          <strong>{{ r.project_name }}</strong> → {{ r.flow_name }} <span class="chip">{{ r.device_name }}</span>
+          <span class="badge b-{{ r.final_verdict.value }}">{{ 'Visual Mismatch' if r.final_verdict.value == 'FALSE_GREEN' else r.final_verdict.value }}</span>
+          <strong>{{ r.project_name }}</strong> — {{ r.flow_name }} <span class="chip">{{ r.device_name }}</span>
           {% if r.diff_vs_prev in ('NEW_FAIL', 'PERSISTENT_FAIL') %}
             <span class="badge b-diff-{{ r.diff_vs_prev }}">{{ r.diff_vs_prev }}</span>
           {% endif %}
         </div>
-        <a href="#flow-{{ loop.index }}" onclick="openFlow('flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}')">Jump to video &amp; logs ↓</a>
+        <a href="#flow-{{ loop.index }}" onclick="openFlow('flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}')">Watch video &amp; details ↓</a>
       </div>
       {% if r.diagnosis %}
-      <div class="diag-grid">
-        <div class="diag-box"><strong>What the user tried</strong>{{ r.diagnosis.what_user_tried }}</div>
-        <div class="diag-box"><strong>What went wrong</strong>{{ r.diagnosis.what_happened }}</div>
-        <div class="diag-box"><strong>Why (in plain language)</strong>{{ r.diagnosis.why_in_layman_terms }}</div>
-        <div class="diag-box"><strong>Component &amp; Suggested Fix</strong><em>{{ r.diagnosis.suspected_component }}</em><br/>{{ r.diagnosis.suggested_fix }}</div>
-      </div>
+      <p style="margin:8px 0 4px;font-size:0.95rem;"><strong>Why:</strong> {{ r.diagnosis.why_in_layman_terms }}</p>
+      <p style="margin:0;font-size:0.88rem;color:var(--muted);"><strong>Next step:</strong> {{ r.diagnosis.suggested_fix }} · <em>{{ r.diagnosis.suspected_component }}</em></p>
       {% else %}
       <p style="margin:8px 0 0;font-size:0.9rem;">{{ r.error_message }}</p>
       {% endif %}
@@ -136,6 +143,7 @@
 
   <div id="flowList">
     {% for row in rows %}
+    {% set flow_idx = loop.index0 %}
     {% set r = row.data %}
     <article class="flow-card {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN','ERROR') else '' }}"
              id="flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}"
@@ -156,28 +164,39 @@
             <span class="badge b-diff-{{ r.diff_vs_prev }}">{{ r.diff_vs_prev }}</span>
           {% endif %}
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="chip">Video Audit: <strong>{{ r.video_audit.verdict.value }}</strong></span>
+          {% if r.visual_diff.status in ('MATCH', 'REGRESSION', 'BASELINE_CREATED') %}
+            <span class="chip" style="{{ 'border-color:#f85149;color:#ff7b72;' if r.visual_diff.status == 'REGRESSION' else '' }}">Visual Diff: {{ r.visual_diff.status }} ({{ r.visual_diff.diff_pct }}%)</span>
+          {% endif %}
           <span class="chip">{{ r.duration_sec }}s</span>
           {% if r.metrics.launch_ms %}<span class="chip">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
+          {% if r.metrics.mem_pss_mb %}<span class="chip">Mem: {{ r.metrics.mem_pss_mb }}MB</span>{% endif %}
+          {% if r.metrics.jank_pct is defined %}<span class="chip">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
         </div>
       </div>
 
       <div class="flow-body">
         {% if r.diagnosis %}
-        <div class="diag-grid" style="margin-bottom:14px;">
-          <div class="diag-box"><strong>Layman Reason ({{ r.diagnosis.model_used }})</strong>{{ r.diagnosis.why_in_layman_terms }}</div>
-          <div class="diag-box"><strong>Component &amp; Fix</strong><em>{{ r.diagnosis.suspected_component }}</em> — {{ r.diagnosis.suggested_fix }}</div>
+        <div class="diag-grid" style="margin-bottom:12px;">
+          <div class="diag-box"><strong>What happened</strong>{{ r.diagnosis.what_happened }}</div>
+          <div class="diag-box"><strong>Why it failed</strong>{{ r.diagnosis.why_in_layman_terms }}</div>
+          <div class="diag-box"><strong>Fix ({{ r.diagnosis.suspected_component }})</strong>{{ r.diagnosis.suggested_fix }}</div>
         </div>
         {% endif %}
 
         <div class="audit-box">
-          <strong>Independent Blind Video Proof ({{ r.video_audit.verdict.value }} • {{ r.video_audit.model_used or 'n/a' }})</strong>
-          <div style="margin-top:4px;font-size:0.9rem;">{{ r.video_audit.summary }}</div>
+          <strong>Video Check: {{ r.video_audit.verdict.value }}</strong>
+          <span class="sub" style="margin-left:8px;">{{ r.video_audit.summary }}</span>
           {% if r.video_audit.findings %}
           <ul style="margin:6px 0 0;padding-left:18px;font-size:0.86rem;">
             {% for f in r.video_audit.findings %}
-              <li>[{{ f.severity|upper }}{% if f.timestamp_sec is not none %} @ {{ '%.1f'|format(f.timestamp_sec) }}s{% endif %}] {{ f.observation }}</li>
+              <li>
+                {% if f.timestamp_sec is not none %}
+                  <button type="button" onclick="seekVideo('vid-{{ flow_idx }}', {{ f.timestamp_sec }})" style="background:#1f2937;color:#58a6ff;border:1px solid #2b3545;border-radius:6px;padding:1px 6px;cursor:pointer;font-size:0.78rem;">▶ {{ '%.1f'|format(f.timestamp_sec) }}s</button>
+                {% endif %}
+                {{ f.observation }}
+              </li>
             {% endfor %}
           </ul>
           {% endif %}
@@ -188,20 +207,20 @@
           <div>
             {% if row.video_href %}
               <div class="sub" style="margin-bottom:4px;">Recorded Test Video</div>
-              <video controls preload="metadata" src="{{ row.video_href }}"></video>
+              <video id="vid-{{ flow_idx }}" controls preload="metadata" playsinline src="{{ row.video_href }}"></video>
             {% endif %}
           </div>
           <div>
             {% if row.contact_sheet_href %}
-              <div class="sub" style="margin-bottom:4px;">Timestamped Keyframe Contact Sheet (Audited Independently)</div>
-              <a href="{{ row.contact_sheet_href }}" target="_blank"><img class="contact-sheet" src="{{ row.contact_sheet_href }}" alt="Contact sheet" /></a>
+              <div class="sub" style="margin-bottom:4px;">Key Frames</div>
+              <a href="{{ row.contact_sheet_href }}" target="_blank"><img class="contact-sheet" src="{{ row.contact_sheet_href }}" alt="Key frames" /></a>
             {% endif %}
           </div>
         </div>
         {% endif %}
 
         {% if row.screenshot_hrefs %}
-        <div class="sub" style="margin-top:8px;">Step Screenshots ({{ row.screenshot_hrefs|length }})</div>
+        <div class="sub" style="margin-top:8px;">Screenshots ({{ row.screenshot_hrefs|length }})</div>
         <div class="shots">
           {% for s in row.screenshot_hrefs %}
             <a href="{{ s }}" target="_blank"><img src="{{ s }}" alt="Step screenshot" loading="lazy" /></a>
@@ -209,14 +228,35 @@
         </div>
         {% endif %}
 
-        {% if row.log_preview %}
-        <details {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN') else '' }} style="margin-top:12px;">
+        <details {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN','ERROR') else '' }} style="margin-top:12px;">
           <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;">
-            Targeted Component Logs ({{ r.component_log_lines }} lines, {{ r.error_log_count }} errors){% if row.log_href %} — <a href="{{ row.log_href }}" target="_blank">open raw file</a>{% endif %}
+            Engineering Details (Driver: {{ r.driver }} · Logs: {{ r.component_log_lines }} lines, {{ r.error_log_count }} errors){% if row.log_href %} — <a href="{{ row.log_href }}" target="_blank">raw log</a>{% endif %}
           </summary>
-          <pre class="logs">{{ row.log_preview }}</pre>
+          <div style="margin-top:10px;">
+            <div class="devices-strip">
+              <span class="chip">Runner: {{ r.runner_verdict.value }}</span>
+              <span class="chip">Video Auditor: {{ r.video_audit.model_used or 'n/a' }}{% if r.video_audit.escalated_cloud %} (cloud){% endif %}</span>
+              <span class="chip">Attempts: {{ r.attempts }}</span>
+              {% if r.metrics.app_id %}<span class="chip">App ID: {{ r.metrics.app_id }}</span>{% endif %}
+              {% if r.metrics.launch_ms %}<span class="chip">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
+              {% if r.metrics.mem_pss_mb %}<span class="chip">Memory: {{ r.metrics.mem_pss_mb }}MB</span>{% endif %}
+              {% if r.metrics.jank_pct is defined %}<span class="chip">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
+              {% if r.metrics.frame_p95_ms %}<span class="chip">p95 frame: {{ r.metrics.frame_p95_ms }}ms</span>{% endif %}
+            </div>
+            {% if row.visual_diff_href %}
+            <div class="audit-box">
+              <strong>Visual Baseline Diff ({{ r.visual_diff.status }} — {{ r.visual_diff.diff_pct }}% changed, limit {{ r.visual_diff.threshold_pct }}%)</strong>
+              <div style="margin-top:8px;"><a href="{{ row.visual_diff_href }}" target="_blank"><img class="contact-sheet" src="{{ row.visual_diff_href }}" alt="Baseline | Current | Diff" /></a></div>
+            </div>
+            {% endif %}
+            {% if r.error_message %}
+            <pre class="logs" style="border-color:rgba(248,81,73,.4);margin-bottom:8px;">{{ r.error_message }}</pre>
+            {% endif %}
+            {% if row.log_preview %}
+            <pre class="logs">{{ row.log_preview }}</pre>
+            {% endif %}
+          </div>
         </details>
-        {% endif %}
       </div>
     </article>
     {% endfor %}
@@ -224,6 +264,10 @@
 </div>
 
 <script>
+function seekVideo(videoId, seconds) {
+  const v = document.getElementById(videoId);
+  if (v) { v.currentTime = Math.max(0, seconds); v.play(); v.scrollIntoView({behavior:'smooth', block:'center'}); }
+}
 function openFlow(id) {
   const el = document.getElementById(id);
   if (el) { el.classList.add('open'); el.scrollIntoView({behavior:'smooth', block:'start'}); }

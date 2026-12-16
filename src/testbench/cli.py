@@ -1,4 +1,4 @@
-"""TestBench CLI (`tb`): discover devices, run preflight/session checks, execute atomic flows, audit videos, and generate date-wise HTML reports."""
+"""TestBench CLI (`tb`): devices, session-check, build-install, run, audit, report, serve (home Wi-Fi), and mobly-paired."""
 
 from __future__ import annotations
 
@@ -12,40 +12,37 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from testbench.audit.layman_explainer import LaymanExplainer
-from testbench.audit.video_auditor import IndependentVideoAuditor, apply_independent_verdict
 from testbench.config_loader import load_config, load_flows
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.artemis_client import ArtemisBridge
-from testbench.controllers.desktop_cua import DesktopCuaController
 from testbench.controllers.mobly_android import (
     discover_devices,
     ensure_headless_emulator,
     shutdown_headless_emulators,
 )
+from testbench.drivers.build_driver import build_and_install_project
 from testbench.drivers.journey_runner import JourneyRunner
+from testbench.git_scope import detect_changed_projects
 from testbench.models import DiscoveredDevice, FlowRunResult, SuiteRunSummary, Verdict
-from testbench.reporting.html_report import generate_reports
+from testbench.reporting.html_report import generate_reports, rebuild_date_index
+from testbench.reporting.lan_server import ensure_windows_firewall_rule, serve_reports_lan
+from testbench.session import apply_phase_c, reaudit_saved_run, run_session_check
 
 app = typer.Typer(help="TestBench — Multi-method E2E test orchestrator across Important Projects.")
 console = Console()
 
 
 @app.command()
-def devices(show_ignored: bool = typer.Option(False, "--all", help="Include ignored devices like Pixel/TV")) -> None:
-    """List available physical phones & emulators with safety policies and lock status."""
+def devices(show_ignored: bool = typer.Option(False, "--all", help="Include ignored devices")) -> None:
+    """List connected phones & emulators with safety policies and lock status."""
     cfg = load_config()
     aw = AndroidWorldClient(cfg.tools.adb)
     art = ArtemisBridge(cfg.workspace_root)
     devs = discover_devices(cfg, include_ignored=show_ignored)
 
-    table = Table(title="TestBench Connected Devices & Backends")
-    table.add_column("Serial")
-    table.add_column("Name")
-    table.add_column("Role")
-    table.add_column("State")
-    table.add_column("Locked?")
-    table.add_column("Destructive OK?")
+    table = Table(title="Connected Devices & Backends")
+    for col in ("Serial", "Name", "Role", "State", "Locked?", "Destructive OK?"):
+        table.add_column(col)
     for d in devs:
         table.add_row(
             d.serial,
@@ -60,69 +57,105 @@ def devices(show_ignored: bool = typer.Option(False, "--all", help="Include igno
     console.print(f"Artemis Server:   [{'green' if art.is_running() else 'yellow'}]{'RUNNING' if art.is_running() else 'CLI fallback'}[/]")
 
 
+@app.command("session-check")
+@app.command("preflight")
+def session_check() -> None:
+    """Consolidated readiness check for logged-in Desktop apps, Web servers, Mobile apps, Devices, and Ollama."""
+    cfg = load_config()
+    data = run_session_check(cfg)
+
+    t_desk = Table(title="Desktop Apps & Local Servers")
+    for col in ("Project", "Window / URL", "Needs Login", "Status"):
+        t_desk.add_column(col)
+    for row in data["desktop_rows"]:
+        style = "green" if "READY" in row["status"] else "yellow"
+        t_desk.add_row(row["project"], row["surface"], row["login"], f"[{style}]{row['status']}[/]")
+    console.print(t_desk)
+
+    if data["mobile_rows"]:
+        t_mob = Table(title="Logged-In Mobile Apps on Connected Devices")
+        for col in ("Device", "Project", "Installed Variants", "Status"):
+            t_mob.add_column(col)
+        for row in data["mobile_rows"]:
+            style = "green" if row["status"] == "INSTALLED" else "yellow"
+            t_mob.add_row(row["device"], row["project"], row["variants"], f"[{style}]{row['status']}[/]")
+        console.print(t_mob)
+
+    console.print(f"AndroidWorld MCP: [{'green' if data['androidworld_mcp'] else 'yellow'}]{'CONNECTED' if data['androidworld_mcp'] else 'ADB fallback'}[/]")
+    console.print(f"Ollama Local AI:  [{'green' if data['ollama_ok'] else 'red'}]{', '.join(data['ollama_models'][:5]) if data['ollama_ok'] else 'OFFLINE'}[/]")
+
+
 @app.command("list-flows")
 def list_flows(
-    project: Optional[str] = typer.Option(None, "-p", "--project", help="Filter by project id (comma-separated)"),
+    project: Optional[str] = typer.Option(None, "-p", "--project", help="Comma-separated project ids"),
     tier: Optional[str] = typer.Option(None, "-t", "--tier", help="smoke | nightly | full_release"),
-    journey: Optional[str] = typer.Option(None, "-j", "--journey", help="Filter by journey name"),
+    journey: Optional[str] = typer.Option(None, "-j", "--journey", help="Filter by journey"),
 ) -> None:
-    """List all atomic user-journey flows registered across the 18 Important Projects."""
+    """List atomic user-journey flows registered across Important Projects."""
     cfg = load_config()
     pids = [x.strip() for x in project.split(",")] if project else None
     flows = load_flows(cfg, project_ids=pids, tier=tier, journey=journey)
     table = Table(title=f"Registered Atomic Flows ({len(flows)})")
-    table.add_column("Project")
-    table.add_column("Flow ID")
-    table.add_column("Journey")
-    table.add_column("Driver")
-    table.add_column("Surface")
-    table.add_column("Precondition")
-    table.add_column("Tier")
+    for col in ("Project", "Flow ID", "Journey", "Driver", "Surface", "Precondition", "Tier"):
+        table.add_column(col)
     for f in flows:
         table.add_row(f.project_id, f.id, f.journey, f.driver.value, f.target_surface, f.precondition.value, f.tier)
     console.print(table)
 
 
-@app.command()
-def preflight() -> None:
-    """Check session readiness for desktop servers, logged-in apps, devices, and local AI models."""
+@app.command("build-install")
+def build_install(
+    project: str = typer.Option(..., "-p", "--project", help="Comma-separated Android project ids"),
+    variants: str = typer.Option("DevDebug", "-v", "--variants", help="Comma-separated: DevDebug,ProdRelease,GitRelease"),
+    device: Optional[str] = typer.Option(None, "-d", "--device", help="Target ADB serial(s), comma-separated"),
+) -> None:
+    """Phase A: Build Android APKs sequentially (single Gradle lock) and install safely on target devices."""
     cfg = load_config()
-    cua = DesktopCuaController(cfg)
-    windows = cua.list_windows()
-    titles = [str(w.get("title", "")) for w in windows]
+    pids = [x.strip() for x in project.split(",") if x.strip()]
+    vlist = [x.strip() for x in variants.split(",") if x.strip()]
+    devs = discover_devices(cfg, include_ignored=bool(device))
+    if device:
+        wanted = {s.strip() for s in device.split(",")}
+        serials = [d.serial for d in devs if d.serial in wanted and d.state == "device"]
+    else:
+        serials = [d.serial for d in devs if not d.ignored and d.state == "device"]
 
-    table = Table(title="Desktop & Paired Session Readiness")
-    table.add_column("Project")
-    table.add_column("Requires Login")
-    table.add_column("Desktop Window / Server")
-    table.add_column("Status")
-    for proj in cfg.projects.values():
-        if proj.desktop:
-            found = any(proj.desktop.window_title.lower() in t.lower() for t in titles)
-            table.add_row(
-                proj.name,
-                "Yes" if proj.desktop.requires_login else "No",
-                proj.desktop.window_title,
-                "[green]READY (Running)[/]" if found else "[yellow]CLOSED (Will launch on demand)[/]",
-            )
-        elif proj.web and proj.web.requires_login:
-            table.add_row(proj.name, "Yes", proj.web.base_url, "[cyan]Web/PWA Server[/]")
-    console.print(table)
+    for pid in pids:
+        proj = cfg.projects.get(pid)
+        if not proj or not proj.android:
+            console.print(f"[yellow]Skipping {pid} (no Android module).[/]")
+            continue
+        console.print(f"[bold cyan]Building {proj.name}[/] ({', '.join(vlist)})...")
+        rows = build_and_install_project(cfg, proj, serials, vlist)
+        for row in rows:
+            color = "green" if row["build_ok"] else "red"
+            console.print(f"  [{color}]{row['variant']}: {row['build_msg']}[/]")
+            for inst in row["installs"]:  # type: ignore[union-attr]
+                ic = "green" if inst["ok"] else "red"
+                console.print(f"    → {inst['device']}: [{ic}]{'OK' if inst['ok'] else inst['msg']}[/]")
 
 
 @app.command()
 def run(
     project: Optional[str] = typer.Option(None, "-p", "--project", help="Comma-separated project ids (default: all)"),
+    changed: bool = typer.Option(False, "--changed", help="Only run projects changed in git since last green run"),
     tier: str = typer.Option("smoke", "-t", "--tier", help="smoke | nightly | full_release"),
-    journey: Optional[str] = typer.Option(None, "-j", "--journey", help="Run only one journey type (e.g. onboarding, pairing)"),
+    journey: Optional[str] = typer.Option(None, "-j", "--journey", help="Filter by journey (onboarding, pairing, etc.)"),
     device: Optional[str] = typer.Option(None, "-d", "--device", help="Specific ADB serial(s), comma-separated"),
-    start_emulator: bool = typer.Option(False, "--start-emulator", help="Auto-start headless P10P emulator if none connected"),
-    stop_emulator_before_audit: bool = typer.Option(True, "--stop-emu-before-audit/--keep-emu", help="Free RAM before Ollama video audit"),
-    audit_video: bool = typer.Option(True, "--audit-video/--no-audit-video", help="Run independent blind video verification"),
-    explain_failures: bool = typer.Option(True, "--explain/--no-explain", help="Generate plain-English failure explanations"),
+    build: bool = typer.Option(False, "--build", help="Run Phase A APK build+install before E2E"),
+    variants: str = typer.Option("DevDebug", "--variants", help="Variants for --build (e.g. DevDebug,ProdRelease)"),
+    start_emulator: bool = typer.Option(False, "--start-emulator", help="Auto-start headless P10P emulator if needed"),
+    stop_emulator_before_audit: bool = typer.Option(True, "--stop-emu-before-audit/--keep-emu", help="Free RAM before AI audit"),
+    audit_video: bool = typer.Option(True, "--audit-video/--no-audit-video", help="Run independent blind video check"),
+    escalate_cloud: bool = typer.Option(False, "--escalate-cloud", help="Use Gemini cloud vision 2nd opinion on DISPUTED/FAIL"),
+    explain_failures: bool = typer.Option(True, "--explain/--no-explain", help="Generate plain-English failure cards"),
+    update_baselines: bool = typer.Option(False, "--update-baselines", help="Save current screenshots as visual baselines"),
+    privacy_blur: bool = typer.Option(False, "--privacy-blur", help="Blur central screen region in saved report screenshots"),
     retries: int = typer.Option(1, "--retries", help="Flake retry count on failed flows"),
+    serve: bool = typer.Option(False, "--serve", help="Start home Wi-Fi report server after finishing"),
+    port: int = typer.Option(8787, "--port", help="Port for --serve"),
 ) -> None:
-    """Execute atomic flows (Phase A/B), run blind video audit & layman diagnosis (Phase C), and build date-wise HTML report."""
+    """Run Phase A (optional build), Phase B (isolated E2E + video/logs), Phase C (blind video audit + layman HTML)."""
     cfg = load_config()
     started = datetime.now()
     run_date = started.strftime("%Y-%m-%d")
@@ -131,13 +164,21 @@ def run(
     run_dir = reports_root / run_date / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    pids = [x.strip() for x in project.split(",")] if project else None
+    if changed and not project:
+        changed_map = detect_changed_projects(cfg, reports_root)
+        if not changed_map:
+            console.print("[green]All Important Projects are clean since the last green run![/]")
+            raise typer.Exit(code=0)
+        pids: list[str] | None = list(changed_map.keys())
+        console.print(f"[cyan]Changed projects ({len(pids)}):[/] {', '.join(pids)}")
+    else:
+        pids = [x.strip() for x in project.split(",")] if project else None
+
     flows = load_flows(cfg, project_ids=pids, tier=tier, journey=journey)
     if not flows:
         console.print("[yellow]No flows matched the given filters.[/]")
         raise typer.Exit(code=1)
 
-    # Discover devices
     all_devs = discover_devices(cfg, include_ignored=bool(device))
     if device:
         wanted = {s.strip() for s in device.split(",")}
@@ -149,96 +190,133 @@ def run(
     started_emu_here = False
     if needs_android and start_emulator and not any(d.role == "emulator" for d in target_devs):
         console.print("[cyan]Starting headless P10P emulator...[/]")
-        emu_serial = ensure_headless_emulator(cfg, "P10P")
-        if emu_serial:
+        if ensure_headless_emulator(cfg, "P10P"):
             started_emu_here = True
             target_devs = [d for d in discover_devices(cfg) if not d.ignored and d.state == "device"]
 
+    if build and needs_android:
+        vlist = [v.strip() for v in variants.split(",") if v.strip()]
+        android_pids = sorted({f.project_id for f in flows if cfg.projects[f.project_id].android})
+        for pid in android_pids:
+            console.print(f"[cyan]Phase A Build+Install:[/] {cfg.projects[pid].name} ({', '.join(vlist)})")
+            build_and_install_project(cfg, cfg.projects[pid], [d.serial for d in target_devs], vlist)
+
     runner = JourneyRunner(cfg)
     results: list[FlowRunResult] = []
-    flow_map: dict[tuple[str, str], object] = {}
+    flow_lookup = {(f.project_id, f.id): f for f in flows}
+    console.print(f"[bold cyan]TestBench {run_date}/{run_id}[/] — running {len(flows)} atomic flow(s)...")
 
-    console.print(f"[bold cyan]TestBench {run_date}/{run_id}[/] — executing {len(flows)} flow spec(s)...")
+    try:
+        for flow in flows:
+            proj = cfg.projects[flow.project_id]
+            devs_for_flow: list[DiscoveredDevice | None] = (
+                list(target_devs) if (flow.target_surface in ("android", "paired") and target_devs) else [None]
+            )
+            for dev in devs_for_flow:
+                dev_tag = (dev.policy_id or dev.serial) if dev else flow.target_surface
+                safe_tag = "".join(c if c.isalnum() or c in "-_" else "_" for c in dev_tag)
+                art_dir = run_dir / "artifacts" / proj.id / flow.id / safe_tag
+                console.print(f"  ▸ [bold]{proj.name}[/] / {flow.name} [dim]({flow.driver.value} @ {safe_tag})[/]")
+                try:
+                    res = runner.run_flow(proj, flow, art_dir, device=dev, retries=retries)
+                except Exception as exc:
+                    now = datetime.now()
+                    res = FlowRunResult(
+                        flow_id=flow.id, project_id=proj.id, project_name=proj.name,
+                        flow_name=flow.name, journey=flow.journey, driver=flow.driver.value,
+                        device_serial=dev.serial if dev else flow.target_surface,
+                        device_name=dev.display_name if dev else f"Windows Host ({flow.target_surface})",
+                        started_at=now, finished_at=now, duration_sec=0.0,
+                        runner_verdict=Verdict.ERROR, final_verdict=Verdict.ERROR,
+                        error_message=f"Runner exception: {exc}",
+                    )
+                results.append(res)
+                color = {"PASS": "green", "FLAKY": "yellow", "SKIPPED": "dim"}.get(res.final_verdict.value, "red")
+                console.print(f"    → [{color}]{res.final_verdict.value}[/] ({res.duration_sec}s)")
+    finally:
+        runner.servers.stop_non_persistent(cfg.projects)
 
-    # Phase A & B: Run flows & capture video + component logs (no heavy LLM loaded yet)
-    for flow in flows:
-        proj = cfg.projects[flow.project_id]
-        if flow.target_surface in ("android", "paired"):
-            devs_for_flow: list[DiscoveredDevice | None] = list(target_devs) if target_devs else [None]
-        else:
-            devs_for_flow = [None]
-
-        for dev in devs_for_flow:
-            dev_tag = (dev.policy_id or dev.serial) if dev else flow.target_surface
-            safe_tag = "".join(c if c.isalnum() or c in "-_" else "_" for c in dev_tag)
-            art_dir = run_dir / "artifacts" / proj.id / flow.id / safe_tag
-            console.print(f"  ▸ [bold]{proj.name}[/] / {flow.name} [dim]({flow.driver.value} @ {safe_tag})[/]")
-            try:
-                res = runner.run_flow(proj, flow, art_dir, device=dev, retries=retries)
-            except Exception as exc:
-                now = datetime.now()
-                res = FlowRunResult(
-                    flow_id=flow.id,
-                    project_id=proj.id,
-                    project_name=proj.name,
-                    flow_name=flow.name,
-                    journey=flow.journey,
-                    driver=flow.driver.value,
-                    device_serial=dev.serial if dev else flow.target_surface,
-                    device_name=dev.display_name if dev else f"Windows Host ({flow.target_surface})",
-                    started_at=now,
-                    finished_at=now,
-                    duration_sec=0.0,
-                    runner_verdict=Verdict.ERROR,
-                    final_verdict=Verdict.ERROR,
-                    error_message=f"Runner exception: {exc}",
-                )
-            results.append(res)
-            flow_map[(res.project_id, res.flow_id)] = (flow, art_dir)
-            color = {"PASS": "green", "FLAKY": "yellow", "SKIPPED": "dim"}.get(res.final_verdict.value, "red")
-            console.print(f"    → [{color}]{res.final_verdict.value}[/] ({res.duration_sec}s)")
-
-    # RAM Guardrail: shut down emulators we started before loading local Ollama VLM/LLM
     if started_emu_here and stop_emulator_before_audit:
         console.print("[dim]Stopping headless emulator before Phase C local AI video audit...[/]")
         shutdown_headless_emulators()
 
-    # Phase C: Independent Blind Video Audit + Layman Failure Diagnosis
-    auditor = IndependentVideoAuditor(cfg, use_vlm=audit_video)
-    explainer = LaymanExplainer(cfg, use_llm=explain_failures)
-
-    console.print("[bold cyan]Phase C:[/] Independent blind video verification & layman diagnosis...")
-    for res in results:
-        flow, art_dir = flow_map[(res.project_id, res.flow_id)]  # type: ignore[misc]
-        audit = auditor.audit_result(flow, res, art_dir)  # type: ignore[arg-type]
-        apply_independent_verdict(res, audit)
-        if res.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
-            res.diagnosis = explainer.explain(flow, res)  # type: ignore[arg-type]
-
-    finished = datetime.now()
     summary = SuiteRunSummary(
-        run_id=run_id,
-        run_date=run_date,
-        started_at=started,
-        finished_at=finished,
-        duration_sec=round((finished - started).total_seconds(), 2),
-        tier=tier,
-        devices_seen=target_devs,
-        results=results,
-        report_dir=str(run_dir),
+        run_id=run_id, run_date=run_date, started_at=started, finished_at=datetime.now(),
+        duration_sec=round((datetime.now() - started).total_seconds(), 2),
+        tier=tier, devices_seen=target_devs, results=results, report_dir=str(run_dir),
     )
+
+    console.print("[bold cyan]Phase C:[/] Independent video audit, visual diff & plain-English summary...")
+    apply_phase_c(
+        cfg, summary, flow_lookup,
+        audit_video=audit_video, escalate_cloud=escalate_cloud,
+        explain_failures=explain_failures, update_baselines=update_baselines,
+        privacy_blur=privacy_blur,
+    )
+    summary.finished_at = datetime.now()
+    summary.duration_sec = round((summary.finished_at - started).total_seconds(), 2)
 
     run_html, master_html = generate_reports(reports_root, summary)
-    counts = summary.counts
-    console.print(
-        f"\n[bold]Done![/] PASS={counts['PASS']}  FAIL={counts['FAIL']}  "
-        f"FALSE_GREEN={counts['FALSE_GREEN']}  FLAKY={counts['FLAKY']}  SKIP={counts['SKIPPED']}"
-    )
-    console.print(f"Run HTML Report:    {run_html}")
-    console.print(f"Date-Wise Archive:  {master_html}")
+    c = summary.counts
+    console.print(f"\n[bold]Done![/] PASS={c['PASS']}  FAIL={c['FAIL']}  FALSE_GREEN={c['FALSE_GREEN']}  FLAKY={c['FLAKY']}  SKIP={c['SKIPPED']}")
+    console.print(f"Run Report:  {run_html}")
+    console.print(f"All Dates:   {master_html}")
+
+    if serve:
+        _serve_loop(reports_root, port)
 
 
 @app.command()
+def audit(
+    run_dir: Path = typer.Argument(..., help="Path to saved run folder (e.g. reports/2026-12-16/run-042600)"),
+    escalate_cloud: bool = typer.Option(False, "--escalate-cloud", help="Cloud vision 2nd opinion on DISPUTED/FAIL"),
+    update_baselines: bool = typer.Option(False, "--update-baselines", help="Save screenshots as visual baselines"),
+    privacy_blur: bool = typer.Option(False, "--privacy-blur", help="Blur central PII region in screenshots"),
+) -> None:
+    """Re-run blind video audit, visual baseline diff, and plain-English diagnosis offline from saved recordings."""
+    cfg = load_config()
+    run_html, master_html = reaudit_saved_run(
+        cfg, run_dir.resolve(),
+        escalate_cloud=escalate_cloud, update_baselines=update_baselines, privacy_blur=privacy_blur,
+    )
+    console.print(f"[green]Re-audited offline![/]\nRun Report: {run_html}\nAll Dates:  {master_html}")
+
+
+@app.command()
+def report() -> None:
+    """Rebuild the master date-wise dashboard, trends, and flake watchlist from saved runs."""
+    cfg = load_config()
+    master = rebuild_date_index(cfg.root_dir / "reports")
+    console.print(f"[green]Rebuilt date-wise report dashboard:[/] {master}")
+
+
+@app.command()
+def serve(
+    port: int = typer.Option(8787, "--port", help="TCP port to serve reports over home Wi-Fi"),
+    check_firewall: bool = typer.Option(True, "--firewall/--no-firewall", help="Check/configure Private Wi-Fi firewall rule"),
+) -> None:
+    """Serve all date-wise HTML reports & MP4 videos over home Wi-Fi to phones, tablets, and laptops."""
+    cfg = load_config()
+    reports_root = cfg.root_dir / "reports"
+    rebuild_date_index(reports_root)
+    if check_firewall:
+        ok, fw_msg = ensure_windows_firewall_rule(port)
+        console.print(f"[{'green' if ok else 'yellow'}]{fw_msg}[/]")
+    _serve_loop(reports_root, port)
+
+
+def _serve_loop(reports_root: Path, port: int) -> None:
+    httpd, url = serve_reports_lan(reports_root, host="0.0.0.0", port=port)
+    console.print(f"\n[bold green]TestBench Reports live on Home Wi-Fi:[/]  [bold cyan]{url}[/]")
+    console.print(f"[dim]Localhost: http://127.0.0.1:{port}/  |  Supports mobile MP4 seeking (HTTP 206)  |  Ctrl+C to stop[/]")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()
+        console.print("\n[dim]Stopped Wi-Fi report server.[/]")
+
+
+@app.command("mobly-paired")
 def mobly_paired(
     project: str = typer.Option("phonebackup", "-p", "--project", help="Paired project: phonebackup | jobfinder"),
 ) -> None:

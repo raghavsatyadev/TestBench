@@ -8,11 +8,14 @@ from datetime import datetime
 from pathlib import Path
 
 from testbench.capture.logs import ComponentLogCollector
+from testbench.capture.perf import collect_android_perf_metrics, reset_gfxinfo
+from testbench.capture.privacy import blur_sensitive_regions
 from testbench.capture.recorder import AndroidVideoRecorder, DesktopVideoRecorder, transcode_to_mp4
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.artemis_client import ArtemisBridge
 from testbench.controllers.desktop_cua import DesktopCuaController
 from testbench.controllers.mobly_android import DeviceSafetyError, SafeAndroidController
+from testbench.controllers.server_fixture import ServerFixtureManager
 from testbench.controllers.web_playwright import run_web_flow
 from testbench.drivers.android_steps import run_androidworld_steps
 from testbench.drivers.maestro_driver import run_maestro_flow
@@ -32,11 +35,13 @@ from testbench.models import (
 class JourneyRunner:
     """Executes one atomic FlowSpec with isolated video, screenshots, and component logs."""
 
-    def __init__(self, cfg: BenchConfig) -> None:
+    def __init__(self, cfg: BenchConfig, privacy_blur_all: bool = False) -> None:
         self.cfg = cfg
+        self.privacy_blur_all = privacy_blur_all
         self.aw = AndroidWorldClient(adb_path=cfg.tools.adb)
         self.cua = DesktopCuaController(cfg)
         self.artemis = ArtemisBridge(cfg.workspace_root)
+        self.servers = ServerFixtureManager(cfg.workspace_root)
         self.lock_file = cfg.root_dir / "tmp" / "gradle.lock"
 
     def run_flow(
@@ -160,6 +165,27 @@ class JourneyRunner:
         started: datetime,
     ) -> FlowRunResult:
         assert project.web is not None
+        srv_ok, srv_msg = self.servers.ensure_web_server(project)
+        if not srv_ok:
+            now = datetime.now()
+            return FlowRunResult(
+                flow_id=flow.id,
+                project_id=project.id,
+                project_name=project.name,
+                flow_name=flow.name,
+                journey=flow.journey,
+                driver=flow.driver.value,
+                device_serial="web-server",
+                device_name="Web Server Fixture",
+                started_at=started,
+                finished_at=now,
+                duration_sec=round((now - started).total_seconds(), 2),
+                runner_verdict=Verdict.FAIL,
+                final_verdict=Verdict.FAIL,
+                error_message=srv_msg,
+            )
+
+        srv_mark = self.servers.mark_start(project.id)
         mobile = "mobile" in flow.id.lower() or "pwa" in flow.id.lower()
         out = run_web_flow(
             web=project.web,
@@ -173,7 +199,15 @@ class JourneyRunner:
             mp4 = transcode_to_mp4(Path(out["video_file"]), artifacts_dir / "recording.mp4", self.cfg.tools.ffmpeg)
             video_file = str(mp4)
 
-        all_logs = ["=== CONSOLE ===", *out["console_logs"], "\n=== NETWORK >=400 ===", *out["network_errors"]]
+        srv_logs = self.servers.collect_logs(project.id, srv_mark)
+        all_logs = [
+            f"=== SERVER FIXTURE ===\n{srv_msg}",
+            *srv_logs,
+            "\n=== CONSOLE ===",
+            *out["console_logs"],
+            "\n=== NETWORK >=400 ===",
+            *out["network_errors"],
+        ]
         collector = ComponentLogCollector(self.cfg.tools.adb)
         log_info = collector.write_text_logs(all_logs, artifacts_dir / "component.log")
         finished = datetime.now()
@@ -363,6 +397,7 @@ class JourneyRunner:
 
         collector = ComponentLogCollector(self.cfg.tools.adb, self.aw)
         collector.mark_start(device.serial)
+        reset_gfxinfo(self.cfg.tools.adb, device.serial, app_id)
         recorder = AndroidVideoRecorder(device.serial, artifacts_dir / "recording.mp4", self.cfg.tools.scrcpy, self.cfg.tools.adb)
         recorder.start()
 
@@ -394,6 +429,7 @@ class JourneyRunner:
             final_shot = artifacts_dir / "screenshots" / "final_screen.png"
             if self.aw.screenshot(device.serial, final_shot):
                 shots.append(str(final_shot))
+            metrics.update(collect_android_perf_metrics(self.cfg.tools.adb, device.serial, app_id))
             ui_dump_path = artifacts_dir / "ui_dump.xml"
             self.aw.get_ui_dump(device.serial, ui_dump_path)
             vid = recorder.stop()

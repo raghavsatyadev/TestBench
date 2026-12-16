@@ -9,6 +9,7 @@ build/
 
 # TestBench generated artifacts (local only — may include logged-in screenshots/videos)
 reports/
+baselines/
 tmp/
 .mobly_logs/
 allure-results/

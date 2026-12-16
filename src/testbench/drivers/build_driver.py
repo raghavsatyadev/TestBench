@@ -1,0 +1,97 @@
+"""Phase A Gradle APK builder & safe device installer (DevDebug / ProdRelease / GitRelease)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from testbench.controllers.mobly_android import SafeAndroidController
+from testbench.drivers.static_driver import run_static_command
+from testbench.models import BenchConfig, ProjectConfig
+
+
+VARIANT_TASKS = {
+    "DevDebug": ("assembleDevDebug", "dev/debug"),
+    "ProdRelease": ("assembleProdRelease", "prod/release"),
+    "GitRelease": ("assembleGitRelease", "git/release"),
+}
+
+
+def find_built_apk(gradle_root: Path, module: str, variant: str) -> Path | None:
+    """Locate the assembled APK for a module + variant (handles standard and flavor paths)."""
+    mod_dir = gradle_root / module.lstrip(":").replace(":", "/")
+    apk_root = mod_dir / "build" / "outputs" / "apk"
+    if not apk_root.exists():
+        return None
+    _, sub = VARIANT_TASKS.get(variant, ("", ""))
+    if sub:
+        candidate_dir = apk_root / Path(sub)
+        if candidate_dir.exists():
+            apks = sorted(candidate_dir.glob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if apks:
+                return apks[0]
+    # Fallback search for any matching apk
+    v_low = variant.lower()
+    for p in sorted(apk_root.rglob("*.apk"), key=lambda x: x.stat().st_mtime, reverse=True):
+        if v_low in p.as_posix().lower().replace("/", "").replace("-", ""):
+            return p
+    return None
+
+
+def build_android_apk(
+    cfg: BenchConfig,
+    project: ProjectConfig,
+    variant: str = "DevDebug",
+    timeout_sec: int = 600,
+) -> tuple[bool, Path | None, str]:
+    """Build an Android APK quietly under the single-Gradle-build lock (no detached daemons)."""
+    if not project.android:
+        return False, None, f"{project.name} has no Android module configured."
+    task_name, _ = VARIANT_TASKS.get(variant, (f"assemble{variant}", ""))
+    gradle_root = cfg.workspace_root / project.path / (project.gradle_dir or ".")
+    gradlew = "./gradlew" if (gradle_root / "gradlew").exists() else "gradlew.bat"
+    cmd = (
+        f"{gradlew} {project.android.module}:{task_name} "
+        "--no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
+    )
+    ok, stdout, err = run_static_command(
+        cmd=cmd,
+        cwd=gradle_root,
+        lock_file=cfg.root_dir / "tmp" / "gradle.lock",
+        needs_gradle_lock=True,
+        timeout_sec=timeout_sec,
+    )
+    if not ok:
+        return False, None, err or stdout
+    apk = find_built_apk(gradle_root, project.android.module, variant)
+    if not apk:
+        return False, None, f"Build succeeded but APK not found under {gradle_root}/{project.android.module}/build/outputs/apk"
+    return True, apk, f"Built {apk.name}"
+
+
+def build_and_install_project(
+    cfg: BenchConfig,
+    project: ProjectConfig,
+    serials: list[str],
+    variants: list[str],
+) -> list[dict[str, object]]:
+    """Build requested variants sequentially and install safely on each target device."""
+    report: list[dict[str, object]] = []
+    for variant in variants:
+        ok, apk, msg = build_android_apk(cfg, project, variant=variant)
+        entry: dict[str, object] = {
+            "project": project.name,
+            "variant": variant,
+            "build_ok": ok,
+            "apk": str(apk) if apk else None,
+            "build_msg": msg,
+            "installs": [],
+        }
+        if ok and apk:
+            for serial in serials:
+                ctrl = SafeAndroidController(cfg, serial)
+                i_ok, i_msg = ctrl.install_apk(apk)
+                entry["installs"].append(  # type: ignore[union-attr]
+                    {"serial": serial, "device": ctrl.policy.display_name, "ok": i_ok, "msg": i_msg[:220]}
+                )
+        report.append(entry)
+    return report
