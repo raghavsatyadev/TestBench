@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from testbench.capture.artifact_validator import frame_health_check
 
@@ -122,16 +123,67 @@ class AndroidVideoRecorder:
 
 
 class DesktopVideoRecorder:
-    """Records a Windows Desktop application window via ffmpeg gdigrab."""
+    """Records a Windows Desktop application window cleanly (WGC/PrintWindow frames via cua-driver -> H.264 MP4).
 
-    def __init__(self, window_title: str, out_mp4: Path, ffmpeg_bin: str = "ffmpeg") -> None:
+    Legacy `ffmpeg gdigrab -i title=...` captures solid white on DirectX/Skia Compose Desktop windows.
+    Sampling `get_window_state(include_accessibility_tree=False, display_only=True)` in a background thread
+    captures hardware-accelerated Compose Desktop windows even behind other windows, with zero focus steal.
+    """
+
+    def __init__(
+        self,
+        window_title: str,
+        out_mp4: Path,
+        ffmpeg_bin: str = "ffmpeg",
+        cua: Any = None,
+        fps: float = 2.0,
+    ) -> None:
         self.window_title = window_title
         self.out_mp4 = out_mp4
         self.ffmpeg_bin = ffmpeg_bin
+        self.cua = cua
+        self.fps = max(1.0, fps)
         self._proc: subprocess.Popen[bytes] | None = None
+        self._stop_evt: Any = None
+        self._thread: Any = None
+        self._frames_dir: Path | None = None
+        self._frame_count: int = 0
+        self._start_ts: float = 0.0
 
     def start(self) -> None:
         self.out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        self._start_ts = time.time()
+        if self.cua is not None:
+            import threading
+
+            self._frames_dir = self.out_mp4.parent / "_desktop_frames"
+            self._frames_dir.mkdir(parents=True, exist_ok=True)
+            self._stop_evt = threading.Event()
+            self._frame_count = 0
+
+            def _capture_one() -> None:
+                win = self.cua.find_window(self.window_title)
+                fp = self._frames_dir / f"frame_{self._frame_count:05d}.png"
+                ok = self.cua.capture_window_screenshot(self.window_title, fp, win=win)
+                if ok and fp.exists() and fp.stat().st_size > 256:
+                    self._frame_count += 1
+
+            # Capture initial frame synchronously so even short desktop flows always have frame 0
+            _capture_one()
+
+            def _loop() -> None:
+                interval = 1.0 / self.fps
+                while not self._stop_evt.is_set():
+                    t0 = time.time()
+                    _capture_one()
+                    elapsed = time.time() - t0
+                    self._stop_evt.wait(max(0.05, interval - elapsed))
+
+            self._thread = threading.Thread(target=_loop, daemon=True)
+            self._thread.start()
+            return
+
+        # Fallback: DWM-composited desktop capture
         cmd = [
             self.ffmpeg_bin, "-y", "-loglevel", "error",
             "-f", "gdigrab", "-framerate", "12",
@@ -152,6 +204,38 @@ class DesktopVideoRecorder:
             self._proc = None
 
     def stop(self) -> Path | None:
+        if self._stop_evt is not None and self._thread is not None:
+            self._stop_evt.set()
+            self._thread.join(timeout=8)
+            frames = sorted(self._frames_dir.glob("frame_*.png")) if self._frames_dir else []
+            if not frames:
+                return None
+            # Duplicate a single frame so video duration is always >= 1.5s
+            if len(frames) == 1:
+                import shutil
+
+                shutil.copy2(frames[0], self._frames_dir / "frame_00001.png")
+                frames = sorted(self._frames_dir.glob("frame_*.png"))
+            elapsed = max(1.5, time.time() - self._start_ts)
+            eff_fps = max(0.5, min(self.fps, len(frames) / elapsed))
+            cmd = [
+                self.ffmpeg_bin, "-y", "-loglevel", "error",
+                "-framerate", f"{eff_fps:.3f}",
+                "-i", str(self._frames_dir / "frame_%05d.png"),
+                "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,scale='min(1920,iw)':-2,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-r", "12",
+                "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart",
+                str(self.out_mp4),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, timeout=60)
+            import shutil
+
+            shutil.rmtree(self._frames_dir, ignore_errors=True)
+            if proc.returncode == 0 and self.out_mp4.exists() and self.out_mp4.stat().st_size > 4096:
+                return self.out_mp4
+            return None
+
         _stop_process_gracefully(self._proc, use_q=True)
         if self.out_mp4.exists() and self.out_mp4.stat().st_size > 4096:
             return self.out_mp4

@@ -80,20 +80,31 @@ def _probe_video(mp4_path: Path, ffprobe_bin: str = "ffprobe") -> dict[str, Any]
         return None
 
 
-def _extract_sample_frame(mp4_path: Path, sec: float, out_png: Path, ffmpeg_bin: str = "ffmpeg") -> bool:
-    proc = subprocess.run(
-        [
+def _extract_sample_frame(mp4_path: Path, sec: float, out_png: Path, ffmpeg_bin: str = "ffmpeg", near_end: bool = False) -> bool:
+    cmd = [
+        ffmpeg_bin, "-y", "-loglevel", "error",
+        "-ss", f"{max(0.0, sec):.2f}",
+        "-i", str(mp4_path),
+        "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709",
+        "-frames:v", "1",
+        str(out_png),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, timeout=20)
+    if proc.returncode == 0 and out_png.exists() and out_png.stat().st_size > 256:
+        return True
+    if near_end:
+        # VFR recordings (e.g. scrcpy on static screens) may have last frame >0.15s before container EOF
+        fallback = [
             ffmpeg_bin, "-y", "-loglevel", "error",
-            "-ss", f"{max(0.0, sec):.2f}",
+            "-sseof", "-2.0",
             "-i", str(mp4_path),
             "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709",
-            "-frames:v", "1",
+            "-update", "1",
             str(out_png),
-        ],
-        capture_output=True,
-        timeout=20,
-    )
-    return proc.returncode == 0 and out_png.exists() and out_png.stat().st_size > 256
+        ]
+        proc2 = subprocess.run(fallback, capture_output=True, timeout=20)
+        return proc2.returncode == 0 and out_png.exists() and out_png.stat().st_size > 256
+    return False
 
 
 def validate_flow_artifacts(
@@ -161,12 +172,14 @@ def validate_flow_artifacts(
             else:
                 # Inspect exact frame 0 (0.0s), middle, and near-end frames for blank or grey canvas glitches
                 dur = meta["duration"]
-                timestamps = [0.0, max(0.2, dur * 0.5), max(0.2, dur - 0.15)]
+                timestamps = [0.0, max(0.2, dur * 0.5), max(0.2, dur - min(0.8, dur * 0.1))]
                 frame_problems: list[str] = []
                 with tempfile.TemporaryDirectory(prefix="tb_vid_val_") as td:
                     for idx, ts in enumerate(timestamps):
                         fp = Path(td) / f"f_{idx}.png"
-                        if not _extract_sample_frame(vid_path, ts, fp, ffmpeg_bin=ffmpeg_bin):
+                        if not _extract_sample_frame(
+                            vid_path, ts, fp, ffmpeg_bin=ffmpeg_bin, near_end=(idx == 2)
+                        ):
                             frame_problems.append(f"could not decode frame at {ts:.1f}s")
                             continue
                         ok_f, reason_f = frame_health_check(fp)

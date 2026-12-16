@@ -38,11 +38,17 @@ def gradle_build_lock(lock_file: Path, poll_sec: float = 1.0, max_wait_sec: floa
 
 
 def _resolve_shell_command(cmd: str) -> str:
-    """On Windows, route `bash ...` commands through Git Bash instead of WSL's System32 bash."""
-    if os.name == "nt" and cmd.lstrip().startswith("bash "):
-        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
-        if git_bash.exists():
-            return f'"{git_bash}" ' + cmd.lstrip()[5:]
+    """On Windows, route `bash ...` through Git Bash and `./gradlew ...` through `gradlew.bat`."""
+    stripped = cmd.lstrip()
+    if os.name == "nt":
+        if stripped.startswith("bash "):
+            git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+            if git_bash.exists():
+                return f'"{git_bash}" ' + stripped[5:]
+        if stripped.startswith("./gradlew "):
+            return "gradlew.bat " + stripped[10:]
+        if stripped == "./gradlew":
+            return "gradlew.bat"
     return cmd
 
 

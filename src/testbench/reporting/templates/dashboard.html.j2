@@ -382,6 +382,15 @@
   {% for date_key, runs in grouped.items() %}
   <section class="date-group">
     <div class="date-label">{{ date_key }}</div>
+    {% if project_bundles and project_bundles.get(date_key) %}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+      {% for pb in project_bundles.get(date_key) %}
+      <a class="pill {% if pb.fail_tot == 0 %}pill-pass{% else %}pill-fail{% endif %}" style="text-decoration:none;" href="{{ pb.href }}" title="Extracted folder: reports/{{ pb.folder }}">
+        {{ pb.project_name }} &middot; {{ pb.pass_tot }}/{{ pb.total }}
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
     <div class="run-grid">
       {% for run in runs %}
       {% set rf = run.counts.FAIL + run.counts.ERROR %}

@@ -141,6 +141,17 @@ class SafeAndroidController:
         if self.policy.require_unlocked_screen and is_device_locked(self.adb, self.serial):
             return False, f"{self.policy.display_name} is locked — unlock it before running physical flows."
 
+        if self.policy.role in ("emulator", "wear_emulator"):
+            for sh_cmd in (
+                ["svc", "power", "stayon", "true"],
+                ["input", "keyevent", "KEYCODE_WAKEUP"],
+                ["wm", "dismiss-keyguard"],
+            ):
+                try:
+                    subprocess.run([self.adb, "-s", self.serial, "shell", *sh_cmd], capture_output=True, timeout=8)
+                except Exception:
+                    pass
+
         self.disable_auto_rotate()
         return True, "ready"
 
@@ -218,12 +229,19 @@ class SafeAndroidController:
         return int(m.group(1)) if m else None
 
 
+def _emu_cmd() -> str:
+    emu_script = Path.home() / ".headless-emu" / "emu"
+    if emu_script.exists():
+        return f'"{emu_script.as_posix()}"'
+    return "emu"
+
+
 def ensure_headless_emulator(cfg: BenchConfig, avd_name: str = "P10P") -> str | None:
     """Return an active emulator serial, starting `emu up <avd>` if none is running."""
     for d in discover_devices(cfg):
         if d.role in ("emulator", "wear_emulator") and d.state == "device":
             return d.serial
-    subprocess.run([_git_bash(), "-lc", f"emu up {avd_name}"], capture_output=True, text=True, timeout=180)
+    subprocess.run([_git_bash(), "-lc", f"{_emu_cmd()} up {avd_name}"], capture_output=True, text=True, timeout=180)
     for _ in range(15):
         for d in discover_devices(cfg):
             if d.role in ("emulator", "wear_emulator") and d.state == "device":
@@ -233,5 +251,10 @@ def ensure_headless_emulator(cfg: BenchConfig, avd_name: str = "P10P") -> str | 
 
 
 def shutdown_headless_emulators() -> None:
-    """Stop headless emulators to free RAM before Phase C local LLM auditing."""
-    subprocess.run([_git_bash(), "-lc", "emu down"], capture_output=True, text=True, timeout=60)
+    """Stop all running headless emulators to free RAM before Phase C local LLM auditing."""
+    subprocess.run(
+        [_git_bash(), "-lc", f'for s in $({_emu_cmd()} ls 2>/dev/null | awk "{{print \\$1}}" | grep "^emulator-"); do {_emu_cmd()} down "$s"; done'],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )

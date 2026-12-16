@@ -80,7 +80,7 @@ projects:
       app_id_dev: "io.github.raghavsatyadev.camerabutton.debug"
       app_id_prod: "io.github.raghavsatyadev.camerabutton"
       emulator_avd: "wear_api34"
-    component_tags: ["CameraButton", "BleHid", "BluetoothHid", "AppKit"]
+    component_tags: ["CameraButton", "HidRemote", "RemoteService", "AppKit"]
     flows_dir: ".testbench"
 
   bys:
@@ -107,8 +107,6 @@ projects:
       app_id_dev: "io.github.raghavsatyadev.scus.debug"
       app_id_prod: "io.github.raghavsatyadev.scus"
       emulator_avd: "P10P"
-    desktop:
-      window_title: "Simple Cricket Umpire Scorer"
     component_tags: ["SCUS", "MatchScorer", "Onboarding", "AppKit", "Diagnostics"]
     flows_dir: ".testbench"
 
@@ -122,10 +120,8 @@ projects:
       app_id_dev: "io.github.raghavsatyadev.cashbackpicker.debug"
       app_id_prod: "io.github.raghavsatyadev.cashbackpicker"
       emulator_avd: "P10P"
-      requires_login: true
-    desktop:
-      window_title: "CashbackPicker"
-    component_tags: ["CashbackPicker", "CatalogClient", "GmailAuth", "CardEngine", "AppKit"]
+      requires_login: false
+    component_tags: ["CashbackPicker", "CatalogSync", "AlertScan", "Reminders", "AppKit"]
     flows_dir: ".testbench"
 
   dashlink:
@@ -139,7 +135,9 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.dashlink"
       emulator_avd: "P10P"
     desktop:
+      exe_path: "${LOCALAPPDATA}/DashLink/DashLink.exe"
       window_title: "DashLink"
+      keep_running: true
     component_tags: ["DashLink", "CameraX", "LinkBridge", "AppKit"]
     flows_dir: ".testbench"
 
@@ -153,9 +151,7 @@ projects:
       app_id_dev: "com.raghavsatyadev.grammarfix.debug"
       app_id_prod: "com.raghavsatyadev.grammarfix"
       emulator_avd: "P10P"
-    desktop:
-      window_title: "GrammarFix"
-    component_tags: ["GrammarFix", "LlamaEngine", "TextProcess", "AppKit"]
+    component_tags: ["GrammarFix", "GrammarFixLlama", "AppKit"]
     flows_dir: ".testbench"
 
   openplayer:
@@ -169,6 +165,7 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.openplayer"
       emulator_avd: "P10P"
     desktop:
+      exe_path: "${LOCALAPPDATA}/OpenPlayer/OpenPlayer.exe"
       window_title: "OpenPlayer"
     component_tags: ["OpenPlayer", "Media3", "CastSession", "AppKit"]
     flows_dir: ".testbench"
@@ -184,9 +181,9 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.tvfreedom"
       emulator_avd: "P10P"
     static_commands:
-      - name: "TVFreedom Python Core Tests"
-        cmd: "pytest -q"
-    component_tags: ["TVFreedom", "ChannelCatalog", "TvPlayer", "AppKit"]
+      - name: "TVFreedom Python Offline Tests"
+        cmd: "python -m unittest tests.test_offline"
+    component_tags: ["TVFreedom", "tvfreedom.adb", "AppKit"]
     flows_dir: ".testbench"
 
   wardenplus:
@@ -201,7 +198,7 @@ projects:
       emulator_avd: "P10P"
     desktop:
       window_title: "WardenPlus"
-    component_tags: ["WardenPlus", "PermissionGuard", "AppScanner", "AppKit"]
+    component_tags: ["WardenPlus", "WardenPlusMonitor", "WardenSetup", "AppKit"]
     flows_dir: ".testbench"
 
   jobfinder:
@@ -216,6 +213,7 @@ projects:
       emulator_avd: "P10P"
       requires_login: true
     desktop:
+      exe_path: "${LOCALAPPDATA}/JobFinder/JobFinder.exe"
       window_title: "JobFinder"
       is_server: true
       keep_running: true
@@ -235,7 +233,7 @@ projects:
       emulator_avd: "P10P"
       requires_login: true
     desktop:
-      exe_path: "${WORKSPACE_ROOT}/PhoneBackup/phonebackup.exe"
+      exe_path: "${LOCALAPPDATA}/PhoneBackup/PhoneBackup.exe"
       window_title: "PhoneBackup"
       is_server: true
       keep_running: true

@@ -33,8 +33,16 @@ class _LocalStaticServer:
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-        socketserver.TCPServer.allow_reuse_address = True
-        self._httpd = socketserver.TCPServer(("127.0.0.1", self.port), QuietHandler)
+        class _ThreadedServer(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+            request_queue_size = 128
+
+            def handle_error(self, request: Any, client_address: Any) -> None:
+                # Ignore benign client aborts when browser cancels media/range requests during navigation
+                pass
+
+        self._httpd = _ThreadedServer(("127.0.0.1", self.port), QuietHandler)
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         return f"http://127.0.0.1:{self.port}"
@@ -115,27 +123,103 @@ def run_web_flow(
                     if act == "goto":
                         target = step.target or "/"
                         url = target if target.startswith("http") else base_url.rstrip("/") + "/" + target.lstrip("/")
-                        page.goto(url, wait_until="networkidle", timeout=timeout_ms)
+                        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                        try:
+                            page.wait_for_load_state("networkidle", timeout=min(timeout_ms, 4000))
+                        except Exception:
+                            pass
                         page.wait_for_timeout(700)
                         trace_lines.append(f"Step {idx}: goto {url}")
+                    elif act == "reload":
+                        page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+                        try:
+                            page.wait_for_load_state("networkidle", timeout=min(timeout_ms, 4000))
+                        except Exception:
+                            pass
+                        page.wait_for_timeout(600)
+                        trace_lines.append(f"Step {idx}: reload {page.url}")
+                    elif act == "go_back":
+                        page.go_back(wait_until="domcontentloaded", timeout=timeout_ms)
+                        page.wait_for_timeout(500)
+                        trace_lines.append(f"Step {idx}: browser go_back -> {page.url}")
                     elif act == "assert_visible":
                         locator = page.locator(step.target or "body").first
                         locator.wait_for(state="visible", timeout=timeout_ms)
                         trace_lines.append(f"Step {idx}: visible {step.target}")
-                    elif act == "assert_text":
+                    elif act in ("assert_hidden", "assert_not_visible"):
+                        locator = page.locator(step.target or "").first
+                        locator.wait_for(state="hidden", timeout=timeout_ms)
+                        trace_lines.append(f"Step {idx}: hidden {step.target}")
+                    elif act in ("assert_text", "assert_text_any"):
                         body = page.inner_text("body")
+                        needles = [n.strip() for n in (step.value or "").split("|") if n.strip()]
+                        if needles and not any(n.lower() in body.lower() for n in needles):
+                            raise AssertionError(f"Expected one of {needles} not found on page")
+                        trace_lines.append(f"Step {idx}: text matched {needles}")
+                    elif act == "assert_attr":
+                        loc = page.locator(step.target or "html").first
+                        spec = step.value or ""
+                        if "!=" in spec:
+                            attr, unwanted = spec.split("!=", 1)
+                            actual = loc.get_attribute(attr.strip())
+                            if actual == unwanted.strip():
+                                raise AssertionError(f"Attr {attr.strip()} unexpectedly equals '{unwanted.strip()}'")
+                        elif "=" in spec:
+                            attr, expected = spec.split("=", 1)
+                            actual = loc.get_attribute(attr.strip())
+                            if actual != expected.strip():
+                                raise AssertionError(
+                                    f"Attr {attr.strip()} expected '{expected.strip()}', got '{actual}'"
+                                )
+                        else:
+                            actual = loc.get_attribute(spec.strip())
+                            if actual is None:
+                                raise AssertionError(f"Attr '{spec.strip()}' missing on {step.target}")
+                        trace_lines.append(f"Step {idx}: verified attr {spec} on {step.target}")
+                    elif act == "assert_url_contains":
                         needle = step.value or ""
-                        if needle.lower() not in body.lower():
-                            raise AssertionError(f"Expected text '{needle}' not found on page")
-                        trace_lines.append(f"Step {idx}: text '{needle}' found")
+                        if needle not in page.url:
+                            raise AssertionError(f"Expected URL to contain '{needle}', got '{page.url}'")
+                        trace_lines.append(f"Step {idx}: URL contains '{needle}'")
+                    elif act == "assert_no_console_errors":
+                        errs = [c for c in console_logs if c.startswith("[ERROR]") or c.startswith("[PAGEERROR]")]
+                        if errs:
+                            raise AssertionError(f"Console/page errors detected: {errs[:3]}")
+                        trace_lines.append(f"Step {idx}: zero console/page errors")
                     elif act == "click":
                         page.locator(step.target or "").first.click(timeout=timeout_ms)
-                        page.wait_for_timeout(400)
+                        page.wait_for_timeout(450)
                         trace_lines.append(f"Step {idx}: click {step.target}")
-                    elif act == "scroll":
-                        page.evaluate("window.scrollBy(0, 600)")
+                    elif act == "click_optional":
+                        loc = page.locator(step.target or "").first
+                        try:
+                            loc.wait_for(state="visible", timeout=min(timeout_ms, 3000))
+                            loc.click(timeout=min(timeout_ms, 3000))
+                            page.wait_for_timeout(400)
+                            trace_lines.append(f"Step {idx}: optional click {step.target}")
+                        except Exception:
+                            trace_lines.append(f"Step {idx}: optional click {step.target} skipped (not visible)")
+                    elif act == "fill":
+                        page.locator(step.target or "").first.fill(step.value or "", timeout=timeout_ms)
+                        page.wait_for_timeout(250)
+                        trace_lines.append(f"Step {idx}: fill {step.target}")
+                    elif act == "press":
+                        key = step.value or "Escape"
+                        if step.target:
+                            page.locator(step.target).first.press(key, timeout=timeout_ms)
+                        else:
+                            page.keyboard.press(key)
+                        page.wait_for_timeout(400)
+                        trace_lines.append(f"Step {idx}: press {key}")
+                    elif act == "scroll_to":
+                        page.locator(step.target or "body").first.scroll_into_view_if_needed(timeout=timeout_ms)
                         page.wait_for_timeout(350)
-                        trace_lines.append(f"Step {idx}: scroll +600px")
+                        trace_lines.append(f"Step {idx}: scroll_to {step.target}")
+                    elif act == "scroll":
+                        delta = int(float(step.value or 600))
+                        page.evaluate(f"window.scrollBy(0, {delta})")
+                        page.wait_for_timeout(350)
+                        trace_lines.append(f"Step {idx}: scroll +{delta}px")
                     elif act == "assert_no_horizontal_overflow":
                         overflow = page.evaluate(
                             "document.documentElement.scrollWidth > document.documentElement.clientWidth + 2"
@@ -145,6 +229,9 @@ def run_web_flow(
                         trace_lines.append(f"Step {idx}: zero horizontal overflow")
                     elif act == "wait":
                         time.sleep(float(step.value or 1.0))
+                        trace_lines.append(f"Step {idx}: wait {step.value or 1.0}s")
+                    else:
+                        raise ValueError(f"Unknown web step action '{step.action}'")
 
                     if step.screenshot:
                         shot = shots_dir / f"step_{idx:02d}_{act}.png"

@@ -13,6 +13,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from testbench.config_loader import load_config, repo_root
 from testbench.models import FlowRunResult, SuiteRunSummary, Verdict
+from testbench.reporting.project_extract import extract_project_reports
 from testbench.settings_store import inspect_project_paths
 
 
@@ -72,12 +73,14 @@ def _prepare_view_rows(results: list[FlowRunResult], run_dir: Path) -> list[dict
         log_preview = ""
         if r.component_log_file and Path(r.component_log_file).exists():
             lines = Path(r.component_log_file).read_text(encoding="utf-8", errors="replace").splitlines()
-            log_preview = "\n".join(lines[-140:])
+            log_preview = "\n".join(lines[-250:])
         rows.append(
             {
                 "data": r,
                 "video_href": _rel_href(r.video_file, run_dir),
                 "log_href": _rel_href(r.component_log_file, run_dir),
+                "trace_href": None,
+                "ui_dump_href": _rel_href(r.ui_dump_file, run_dir),
                 "contact_sheet_href": _rel_href(r.video_audit.contact_sheet, run_dir),
                 "visual_diff_href": _rel_href(r.visual_diff.diff_image_path, run_dir),
                 "screenshot_hrefs": [h for s in r.screenshots if (h := _rel_href(s, run_dir))],
@@ -185,6 +188,9 @@ def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path
     run_html_path = run_dir / "index.html"
     run_html_path.write_text(run_html, encoding="utf-8")
 
+    # Also extract per-project human-browsable bundles into gitignored reports/<date>/<project-name>/
+    extract_project_reports(reports_root, summary, env)
+
     master_path = rebuild_date_index(reports_root)
     return run_html_path, master_path
 
@@ -275,10 +281,37 @@ def rebuild_date_index(reports_root: Path) -> Path:
         pass
 
     sorted_grouped = dict(sorted(grouped.items(), reverse=True))
+
+    # Discover extracted per-project folders under reports/<date>/<project-name>/project_summary.json
+    project_bundles: dict[str, list[dict[str, Any]]] = {}
+    for p_path in sorted(reports_root.glob("*/*/project_summary.json")):
+        try:
+            pdata = json.loads(p_path.read_text(encoding="utf-8"))
+            rdate = str(pdata.get("run_date") or p_path.parent.parent.name)
+            pres = pdata.get("results", [])
+            pcounts: dict[str, int] = {v.value: 0 for v in Verdict}
+            for pr in pres:
+                pv = str(pr.get("final_verdict", "ERROR"))
+                pcounts[pv] = pcounts.get(pv, 0) + 1
+            pname = str(pres[0].get("project_name")) if pres else p_path.parent.name
+            project_bundles.setdefault(rdate, []).append(
+                {
+                    "project_name": pname,
+                    "folder": p_path.parent.relative_to(reports_root).as_posix(),
+                    "href": p_path.with_name("index.html").relative_to(reports_root).as_posix(),
+                    "total": len(pres),
+                    "pass_tot": pcounts["PASS"] + pcounts["FLAKY"],
+                    "fail_tot": pcounts["FAIL"] + pcounts["ERROR"] + pcounts["FALSE_GREEN"],
+                }
+            )
+        except Exception:
+            continue
+
     templates_dir = Path(__file__).parent / "templates"
     env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
     html = env.get_template("dashboard.html.j2").render(
         grouped=sorted_grouped,
+        project_bundles=project_bundles,
         latest_run=trend_points[0] if trend_points else None,
         total_runs=len(trend_points),
         chart_pts=chart_pts,

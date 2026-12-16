@@ -333,6 +333,7 @@ pre.log-box {
       <button type="button" class="f-chip active" data-filter="all">All ({{ rows | length }})</button>
       <button type="button" class="f-chip" data-filter="attention">Needs Attention ({{ fail_tot + fg_tot }})</button>
       <button type="button" class="f-chip" data-filter="pass">Verified ({{ pass_tot }})</button>
+      <button type="button" class="f-chip" id="toggle-all-details">Collapse Details</button>
     </div>
     <input id="flow-search" class="search-box" type="search" placeholder="Search app, journey, device..." />
   </section>
@@ -421,8 +422,8 @@ pre.log-box {
       {% endif %}
       {% endif %}
 
-      {% if row.video_href or row.screenshot_hrefs or row.visual_diff_href %}
-      <div class="media-grid {% if not row.video_href or not (row.screenshot_hrefs or row.visual_diff_href) %}single{% endif %}">
+      {% if row.video_href or row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href %}
+      <div class="media-grid {% if not row.video_href or not (row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href) %}single{% endif %}">
         {% if row.video_href %}
         <div class="video-stage">
           <video id="vid-{{ flow_idx }}" controls playsinline preload="metadata" {% if row.screenshot_hrefs %}poster="{{ row.screenshot_hrefs[-1] }}"{% endif %} src="{{ row.video_href }}"></video>
@@ -441,7 +442,7 @@ pre.log-box {
         </div>
         {% endif %}
 
-        {% if row.screenshot_hrefs or row.visual_diff_href %}
+        {% if row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href %}
         <div style="min-width:0;">
           <div class="shot-strip">
             {% for sh in row.screenshot_hrefs %}
@@ -450,6 +451,12 @@ pre.log-box {
               <div class="shot-cap">Step {{ loop.index }}</div>
             </div>
             {% endfor %}
+            {% if row.contact_sheet_href %}
+            <div class="shot-thumb" onclick="openLightbox('{{ row.contact_sheet_href }}')">
+              <img loading="lazy" src="{{ row.contact_sheet_href }}" alt="Video audit contact sheet" />
+              <div class="shot-cap">Audit Sheet</div>
+            </div>
+            {% endif %}
             {% if row.visual_diff_href %}
             <div class="shot-thumb" onclick="openLightbox('{{ row.visual_diff_href }}')">
               <img loading="lazy" src="{{ row.visual_diff_href }}" alt="Visual baseline diff" />
@@ -462,9 +469,9 @@ pre.log-box {
       </div>
       {% endif %}
 
-      <details class="eng-drawer">
+      <details class="eng-drawer" open>
         <summary>
-          <span style="min-width:0;">Engineering Details &amp; Logs ({{ r.component_log_lines }} lines)</span>
+          <span style="min-width:0;">Verification Details, Step Trace &amp; Logs ({{ r.component_log_lines }} lines)</span>
           <span class="eng-chev" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </span>
@@ -473,6 +480,7 @@ pre.log-box {
           <div class="metric-chips num">
             <span class="pill pill-neutral">Driver: {{ r.driver }}</span>
             <span class="pill pill-neutral">Runner: {{ r.runner_verdict.value }}</span>
+            <span class="pill pill-neutral">Attempts: {{ r.attempts }}</span>
             {% if r.metrics.launch_ms %}<span class="pill pill-info">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
             {% if r.metrics.jank_pct is defined %}<span class="pill pill-info">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
             {% if r.metrics.p95_frame_ms is defined %}<span class="pill pill-info">p95 Frame: {{ r.metrics.p95_frame_ms }}ms</span>{% endif %}
@@ -480,8 +488,25 @@ pre.log-box {
             {% if r.visual_diff and r.visual_diff.status != 'SKIPPED' %}
             <span class="pill pill-neutral">Baseline: {{ r.visual_diff.status }} ({{ r.visual_diff.diff_pct }}%)</span>
             {% endif %}
+            {% if row.video_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.video_href }}" download>Download MP4</a>{% endif %}
             {% if row.log_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.log_href }}">Download Log</a>{% endif %}
+            {% if row.trace_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.trace_href }}">Download Trace</a>{% endif %}
+            {% if row.ui_dump_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.ui_dump_href }}">UI XML</a>{% endif %}
           </div>
+          {% if r.video_audit and (r.video_audit.matched_expectations or r.video_audit.missed_expectations) %}
+          <div>
+            <div class="layman-k" style="margin-bottom:4px;">Visual Expectations Audit</div>
+            <pre class="log-box">{% for m in r.video_audit.matched_expectations %}[OK] {{ m }}
+{% endfor %}{% for ms in r.video_audit.missed_expectations %}[MISSED] {{ ms }}
+{% endfor %}</pre>
+          </div>
+          {% endif %}
+          {% if r.runner_stdout %}
+          <div>
+            <div class="layman-k" style="margin-bottom:4px;">Step Execution Trace</div>
+            <pre class="log-box">{{ r.runner_stdout }}</pre>
+          </div>
+          {% endif %}
           {% if r.error_message %}
           <div>
             <div class="layman-k" style="margin-bottom:4px;">Error Summary</div>
@@ -490,7 +515,7 @@ pre.log-box {
           {% endif %}
           {% if row.log_preview %}
           <div>
-            <div class="layman-k" style="margin-bottom:4px;">Targeted Component Log Tail</div>
+            <div class="layman-k" style="margin-bottom:4px;">Component Logs ({{ r.component_log_lines }} lines)</div>
             <pre class="log-box">{{ row.log_preview }}</pre>
           </div>
           {% endif %}
@@ -561,13 +586,22 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLight
       c.hidden = !(matchFilter && matchSearch);
     });
   };
-  document.querySelectorAll(".f-chip").forEach((btn) => {
+  document.querySelectorAll(".f-chip[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       activeFilter = btn.dataset.filter;
-      document.querySelectorAll(".f-chip").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".f-chip[data-filter]").forEach((b) => b.classList.toggle("active", b === btn));
       apply();
     });
   });
+  const toggleBtn = document.getElementById("toggle-all-details");
+  if (toggleBtn) {
+    let allOpen = true;
+    toggleBtn.addEventListener("click", () => {
+      allOpen = !allOpen;
+      document.querySelectorAll("details.eng-drawer").forEach((d) => { d.open = allOpen; });
+      toggleBtn.textContent = allOpen ? "Collapse Details" : "Expand Details";
+    });
+  }
   searchEl.addEventListener("input", apply);
 })();
 </script>

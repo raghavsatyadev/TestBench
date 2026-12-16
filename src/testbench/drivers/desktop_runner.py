@@ -21,12 +21,20 @@ def run_desktop_flow(
 ) -> FlowRunResult:
     """Execute a Windows Desktop flow via cua-driver with normalized H.264 MP4 recording."""
     assert project.desktop is not None
-    recorder = DesktopVideoRecorder(project.desktop.window_title, artifacts_dir / "recording.mp4", cfg.tools.ffmpeg)
-    recorder.start()
+    # Ensure window exists before recording so frame 0 is never missing or blank
+    ready_ok, _ = cua.ensure_app_ready(project.desktop)
+    recorder = DesktopVideoRecorder(
+        project.desktop.window_title,
+        artifacts_dir / "recording.mp4",
+        cfg.tools.ffmpeg,
+        cua=cua,
+    )
+    if ready_ok:
+        recorder.start()
     try:
         ok, log_text, shots = cua.execute_steps(project.desktop, flow.steps, artifacts_dir / "screenshots")
     finally:
-        vid = recorder.stop()
+        vid = recorder.stop() if ready_ok else None
         if vid is not None:
             vid = normalize_mp4(vid, artifacts_dir / "recording.mp4", cfg.tools.ffmpeg)
 

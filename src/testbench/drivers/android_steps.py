@@ -2,27 +2,122 @@
 
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.mobly_android import SafeAndroidController
 from testbench.models import FlowSpec
 
+_BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+
+
+def _parse_bounds(raw: str) -> tuple[int, int, int, int] | None:
+    m = _BOUNDS_RE.search(raw or "")
+    if not m:
+        return None
+    x1, y1, x2, y2 = map(int, m.groups())
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return x1, y1, x2, y2
+
 
 def find_text_bounds_center(ui_text: str, target: str) -> tuple[int, int] | None:
-    """Find center (x, y) of a node matching text/content-desc in uiautomator XML or AndroidWorld tree."""
-    needle = target.lower()
+    """Find center (x, y) of the best-matching node in uiautomator XML or AndroidWorld text tree.
+
+    Supports pipe-separated alternatives in `target` (e.g. ``"Settings|Preferences"``).
+    Prefers exact matches, clickable nodes, and smallest area so root containers are never picked.
+    """
+    needles = [n.strip().lower() for n in (target or "").split("|") if n.strip()]
+    if not needles or not ui_text:
+        return None
+
+    # 1. Structured XML parsing (Android uiautomator dump is often a single line of XML)
+    stripped = ui_text.lstrip()
+    if stripped.startswith("<"):
+        try:
+            root = ET.fromstring(stripped)
+            candidates: list[tuple[int, int, int, int, int]] = []
+            for node in root.iter("node"):
+                bounds = _parse_bounds(node.attrib.get("bounds", ""))
+                if not bounds:
+                    continue
+                x1, y1, x2, y2 = bounds
+                area = (x2 - x1) * (y2 - y1)
+                attrs = (
+                    (node.attrib.get("text") or "").strip().lower(),
+                    (node.attrib.get("content-desc") or "").strip().lower(),
+                    (node.attrib.get("resource-id") or "").strip().lower(),
+                )
+                matched_rank: int | None = None
+                for needle in needles:
+                    if needle in (attrs[0], attrs[1]):
+                        matched_rank = 0  # exact text / content-desc match
+                        break
+                    if any(needle in a for a in attrs if a):
+                        matched_rank = 1 if matched_rank is None else min(matched_rank, 1)
+                if matched_rank is None:
+                    continue
+                clickable = 0 if node.attrib.get("clickable") == "true" else 1
+                candidates.append((matched_rank, clickable, area, (x1 + x2) // 2, (y1 + y2) // 2))
+            if candidates:
+                candidates.sort(key=lambda c: (c[0], c[1], c[2]))
+                return candidates[0][3], candidates[0][4]
+        except ET.ParseError:
+            pass
+
+    # 2. Fallback for line-oriented AndroidWorld MCP UI trees
+    line_candidates: list[tuple[int, int, int]] = []
     for line in ui_text.splitlines():
-        if needle not in line.lower():
+        low = line.lower()
+        if not any(n in low for n in needles):
             continue
-        m = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
-        if m:
-            x1, y1, x2, y2 = map(int, m.groups())
-            return (x1 + x2) // 2, (y1 + y2) // 2
+        bounds = _parse_bounds(line)
+        if bounds:
+            x1, y1, x2, y2 = bounds
+            line_candidates.append(((x2 - x1) * (y2 - y1), (x1 + x2) // 2, (y1 + y2) // 2))
+    if line_candidates:
+        line_candidates.sort(key=lambda c: c[0])
+        return line_candidates[0][1], line_candidates[0][2]
     return None
+
+
+def _screen_size(adb: str, serial: str) -> tuple[int, int]:
+    """Query physical/override display size so swipes work on phones, tablets, TVs, and Wear OS watches."""
+    try:
+        proc = subprocess.run(
+            [adb, "-s", serial, "shell", "wm", "size"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8,
+        )
+        matches = re.findall(r"(\d+)x(\d+)", proc.stdout or "")
+        if matches:
+            w, h = map(int, matches[-1])
+            if w >= 200 and h >= 200:
+                return w, h
+    except Exception:
+        pass
+    return 1080, 2400
+
+
+def _launch_app(
+    aw: AndroidWorldClient,
+    ctrl: SafeAndroidController,
+    app_id: str,
+    metrics: dict[str, object],
+) -> tuple[bool, str]:
+    comp = aw._resolve_launcher_component(ctrl.serial, app_id)
+    if comp:
+        launch_ms = ctrl.measure_launch_ms(app_id, comp)
+        if launch_ms is not None:
+            metrics["launch_ms"] = launch_ms
+        return True, f"launch {comp} ({launch_ms}ms)"
+    if not aw.open_app(ctrl.serial, app_id):
+        return False, f"Failed to launch {app_id}"
+    return True, f"launch {app_id}"
 
 
 def run_androidworld_steps(
@@ -40,57 +135,146 @@ def run_androidworld_steps(
     for idx, step in enumerate(flow.steps, start=1):
         act = step.action.lower()
         if act == "launch":
-            comp = aw._resolve_launcher_component(ctrl.serial, app_id)
-            if comp:
-                launch_ms = ctrl.measure_launch_ms(app_id, comp)
-                if launch_ms is not None:
-                    metrics["launch_ms"] = launch_ms
-                trace.append(f"Step {idx}: launch {comp} ({launch_ms}ms)")
-            else:
-                if not aw.open_app(ctrl.serial, app_id):
-                    return False, "\n".join(trace), f"Failed to launch {app_id}", shots, metrics
-                trace.append(f"Step {idx}: launch {app_id}")
-            time.sleep(2.2)
+            ok_l, msg_l = _launch_app(aw, ctrl, app_id, metrics)
+            if not ok_l:
+                return False, "\n".join(trace), msg_l, shots, metrics
+            trace.append(f"Step {idx}: {msg_l}")
+            time.sleep(float(step.value or 2.2))
+        elif act == "relaunch":
+            subprocess.run(
+                [ctrl.adb, "-s", ctrl.serial, "shell", "am", "force-stop", app_id],
+                capture_output=True, timeout=10,
+            )
+            time.sleep(0.6)
+            ok_l, msg_l = _launch_app(aw, ctrl, app_id, metrics)
+            if not ok_l:
+                return False, "\n".join(trace), msg_l, shots, metrics
+            trace.append(f"Step {idx}: relaunch ({msg_l})")
+            time.sleep(float(step.value or 2.2))
         elif act == "wait":
             time.sleep(float(step.value or 1.5))
             trace.append(f"Step {idx}: wait {step.value or 1.5}s")
-        elif act == "assert_ui_text":
-            dump = aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_ui.xml")
+        elif act in ("assert_ui_text", "wait_for_ui_text"):
             needles = [n.strip() for n in (step.value or "").split("|") if n.strip()]
-            if needles and not any(n.lower() in dump.lower() for n in needles):
+            deadline = time.time() + (step.timeout_sec if act == "wait_for_ui_text" else min(step.timeout_sec, 6))
+            found = False
+            while True:
+                dump = html.unescape(aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_ui.xml"))
+                if not needles or any(n.lower() in dump.lower() for n in needles):
+                    found = True
+                    break
+                if time.time() >= deadline:
+                    break
+                time.sleep(1.0)
+            if not found:
                 return False, "\n".join(trace), f"Step {idx}: None of {needles} found in UI tree", shots, metrics
             trace.append(f"Step {idx}: verified UI contains one of {needles}")
+        elif act == "assert_ui_not_text":
+            needles = [n.strip() for n in (step.value or "").split("|") if n.strip()]
+            dump = html.unescape(aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_ui.xml"))
+            hit = [n for n in needles if n.lower() in dump.lower()]
+            if hit:
+                return False, "\n".join(trace), f"Step {idx}: Forbidden UI text present: {hit}", shots, metrics
+            trace.append(f"Step {idx}: verified UI excludes {needles}")
         elif act == "assert_foreground":
             proc = subprocess.run(
                 [ctrl.adb, "-s", ctrl.serial, "shell", "dumpsys", "activity", "activities"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
             )
-            if app_id not in (proc.stdout or ""):
-                return False, "\n".join(trace), f"Step {idx}: {app_id} is not running in foreground", shots, metrics
-            trace.append(f"Step {idx}: verified {app_id} active")
-        elif act == "tap_text":
-            dump = aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_pre_tap.xml")
-            coords = find_text_bounds_center(dump, step.target or "")
+            resumed_lines = [
+                ln for ln in (proc.stdout or "").splitlines()
+                if any(k in ln for k in ("mResumedActivity", "topResumedActivity", "ResumedActivity:"))
+            ]
+            haystack = "\n".join(resumed_lines) if resumed_lines else (proc.stdout or "")
+            if app_id not in haystack:
+                return False, "\n".join(trace), f"Step {idx}: {app_id} is not in foreground", shots, metrics
+            trace.append(f"Step {idx}: verified {app_id} in foreground")
+        elif act in ("tap_text", "tap_text_optional"):
+            optional = act == "tap_text_optional"
+            deadline = time.time() + (min(step.timeout_sec, 3) if optional else min(step.timeout_sec, 8))
+            coords: tuple[int, int] | None = None
+            while True:
+                dump = aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_pre_tap.xml")
+                coords = find_text_bounds_center(dump, step.target or "")
+                if coords or time.time() >= deadline:
+                    break
+                time.sleep(0.8)
             if not coords:
-                return False, "\n".join(trace), f"Step {idx}: Could not find clickable text '{step.target}'", shots, metrics
-            aw.tap(ctrl.serial, coords[0], coords[1])
-            time.sleep(1.2)
-            trace.append(f"Step {idx}: tapped '{step.target}' at {coords}")
-        elif act == "swipe_up":
+                if optional:
+                    trace.append(f"Step {idx}: optional tap '{step.target}' not present (skipped)")
+                else:
+                    return (
+                        False,
+                        "\n".join(trace),
+                        f"Step {idx}: Could not find clickable text '{step.target}'",
+                        shots,
+                        metrics,
+                    )
+            else:
+                aw.tap(ctrl.serial, coords[0], coords[1])
+                time.sleep(1.2)
+                trace.append(f"Step {idx}: tapped '{step.target}' at {coords}")
+        elif act in ("swipe_up", "swipe_down", "swipe_left", "swipe_right"):
+            sw, sh = _screen_size(ctrl.adb, ctrl.serial)
+            if act == "swipe_up":
+                coords_s = (int(sw * 0.5), int(sh * 0.78), int(sw * 0.5), int(sh * 0.25))
+            elif act == "swipe_down":
+                coords_s = (int(sw * 0.5), int(sh * 0.25), int(sw * 0.5), int(sh * 0.78))
+            elif act == "swipe_left":
+                coords_s = (int(sw * 0.82), int(sh * 0.5), int(sw * 0.18), int(sh * 0.5))
+            else:
+                coords_s = (int(sw * 0.18), int(sh * 0.5), int(sw * 0.82), int(sh * 0.5))
             subprocess.run(
-                [ctrl.adb, "-s", ctrl.serial, "shell", "input", "swipe", "540", "1650", "540", "650", "300"],
+                [ctrl.adb, "-s", ctrl.serial, "shell", "input", "swipe", *map(str, coords_s), "300"],
                 timeout=10,
             )
             time.sleep(1.0)
-            trace.append(f"Step {idx}: swipe up")
+            trace.append(f"Step {idx}: {act} ({sw}x{sh})")
+        elif act == "scroll_to_text":
+            needles = [n.strip() for n in (step.target or step.value or "").split("|") if n.strip()]
+            max_swipes = int(float(step.value)) if (step.target and step.value and step.value.isdigit()) else 6
+            sw, sh = _screen_size(ctrl.adb, ctrl.serial)
+            found = False
+            for _ in range(max_swipes + 1):
+                dump = html.unescape(aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_scroll.xml"))
+                if not needles or any(n.lower() in dump.lower() for n in needles):
+                    found = True
+                    break
+                subprocess.run(
+                    [ctrl.adb, "-s", ctrl.serial, "shell", "input", "swipe",
+                     str(int(sw * 0.5)), str(int(sh * 0.78)), str(int(sw * 0.5)), str(int(sh * 0.25)), "300"],
+                    timeout=10,
+                )
+                time.sleep(0.9)
+            if not found:
+                return False, "\n".join(trace), f"Step {idx}: Could not scroll to any of {needles}", shots, metrics
+            trace.append(f"Step {idx}: scrolled to {needles}")
         elif act == "press_back":
             subprocess.run([ctrl.adb, "-s", ctrl.serial, "shell", "input", "keyevent", "KEYCODE_BACK"], timeout=10)
             time.sleep(1.0)
             trace.append(f"Step {idx}: back")
+        elif act == "press_home":
+            subprocess.run([ctrl.adb, "-s", ctrl.serial, "shell", "input", "keyevent", "KEYCODE_HOME"], timeout=10)
+            time.sleep(0.8)
+            trace.append(f"Step {idx}: home")
+        elif act == "press_enter":
+            subprocess.run([ctrl.adb, "-s", ctrl.serial, "shell", "input", "keyevent", "KEYCODE_ENTER"], timeout=10)
+            time.sleep(0.8)
+            trace.append(f"Step {idx}: enter")
         elif act == "type":
             ctrl.type_text_safe(step.value or "")
             time.sleep(0.8)
             trace.append(f"Step {idx}: typed text safely")
+        elif act == "grant_permission":
+            perm = (step.value or step.target or "").strip()
+            if perm:
+                subprocess.run(
+                    [ctrl.adb, "-s", ctrl.serial, "shell", "pm", "grant", app_id, perm],
+                    capture_output=True, timeout=10,
+                )
+                trace.append(f"Step {idx}: granted permission {perm}")
+        else:
+            return False, "\n".join(trace), f"Step {idx}: Unknown Android step action '{step.action}'", shots, metrics
 
         if step.screenshot:
             s_path = shots_dir / f"step_{idx:02d}_{act}.png"

@@ -132,30 +132,54 @@ class AndroidWorldClient:
             return True
         return False
 
+    def _clear_stale_uiautomation(self, serial: str) -> None:
+        """Release any lingering UiAutomation registration that blocks `uiautomator dump`."""
+        for cmd in (
+            [self.adb_path, "-s", serial, "shell", "am", "force-stop", "dev.mobile.maestro"],
+            [self.adb_path, "-s", serial, "shell", "am", "force-stop", "dev.mobile.maestro.test"],
+            [self.adb_path, "-s", serial, "shell", "am", "force-stop", "com.callstack.agentdevice.snapshothelper"],
+            [self.adb_path, "-s", serial, "shell", "pkill", "-f", "uiautomator"],
+        ):
+            try:
+                subprocess.run(cmd, capture_output=True, timeout=5)
+            except Exception:
+                pass
+
     def get_ui_dump(self, serial: str, out_path: Path) -> str:
-        """Capture structured UI tree via AndroidWorld MCP or uiautomator dump."""
+        """Capture structured UI tree via AndroidWorld MCP or uiautomator dump (auto-clears stale UiAutomation)."""
         out_path.parent.mkdir(parents=True, exist_ok=True)
         res = self.call_tool("get_ui", {"serial": serial})
         text = self._extract_text(res)
         if text:
             out_path.write_text(text, encoding="utf-8")
             return text
-        subprocess.run(
-            [self.adb_path, "-s", serial, "shell", "uiautomator", "dump", "/sdcard/tb_uidump.xml"],
-            capture_output=True,
-            timeout=15,
-        )
-        proc = subprocess.run(
-            [self.adb_path, "-s", serial, "shell", "cat", "/sdcard/tb_uidump.xml"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=15,
-        )
-        xml = proc.stdout or ""
-        out_path.write_text(xml, encoding="utf-8")
-        return xml
+        for attempt in range(2):
+            subprocess.run(
+                [self.adb_path, "-s", serial, "shell", "rm", "-f", "/sdcard/tb_uidump.xml"],
+                capture_output=True,
+                timeout=8,
+            )
+            subprocess.run(
+                [self.adb_path, "-s", serial, "shell", "uiautomator", "dump", "/sdcard/tb_uidump.xml"],
+                capture_output=True,
+                timeout=15,
+            )
+            proc = subprocess.run(
+                [self.adb_path, "-s", serial, "shell", "cat", "/sdcard/tb_uidump.xml"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+            xml = (proc.stdout or "").strip()
+            if xml:
+                out_path.write_text(xml, encoding="utf-8")
+                return xml
+            if attempt == 0:
+                self._clear_stale_uiautomation(serial)
+        out_path.write_text("", encoding="utf-8")
+        return ""
 
     def get_last_crash(self, serial: str, package: str) -> str:
         res = self.call_tool("get_last_crash", {"serial": serial, "package": package})
