@@ -239,7 +239,7 @@ class IndependentVideoAuditor:
         if not api_key:
             return None
         model = os.environ.get("TESTBENCH_CLOUD_VISION_MODEL", "gemini-2.5-flash")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
         parts: list[dict[str, Any]] = []
         expectations = "\n".join(f"- {e}" for e in (flow.visual_expectations or ["App UI loads cleanly"]))
@@ -264,6 +264,7 @@ class IndependentVideoAuditor:
             with httpx.Client(timeout=60.0) as client:
                 resp = client.post(
                     url,
+                    headers={"x-goog-api-key": api_key},
                     json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"}},
                 )
             if resp.status_code != 200:
