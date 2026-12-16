@@ -11,8 +11,10 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from testbench.audit.layman_explainer import TRIAGE_LABELS, cluster_failures, triage_tag_for_result
 from testbench.config_loader import load_config, repo_root
 from testbench.models import FlowRunResult, SuiteRunSummary, Verdict
+from testbench.reporting.agent_brief import build_agent_brief
 from testbench.reporting.project_extract import extract_project_reports
 from testbench.settings_store import inspect_project_paths
 
@@ -67,6 +69,47 @@ def compute_regression_diffs(reports_root: Path, summary: SuiteRunSummary) -> No
             r.diff_vs_prev = "UNCHANGED"
 
 
+_TRIAGE_CLASSES = {"APP_BUG": "pill-fail", "OUTDATED_TEST": "pill-warn", "DEVICE_HICCUP": "pill-info"}
+
+
+def _triage_fields(tag: str) -> dict[str, str]:
+    return {"triage_label": TRIAGE_LABELS.get(tag, ""), "triage_class": _TRIAGE_CLASSES.get(tag, "")}
+
+
+def _row_triage(r: FlowRunResult) -> dict[str, str]:
+    if r.final_verdict not in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
+        return _triage_fields("")
+    diag = r.diagnosis
+    if diag and diag.triage_tag in TRIAGE_LABELS:
+        return _triage_fields(diag.triage_tag)
+    return _triage_fields(triage_tag_for_result(r, diag.key_log_excerpt if diag else ""))
+
+
+def _step_thumbs(r: FlowRunResult, run_dir: Path) -> list[dict[str, Any]]:
+    """Screenshots in step order, each with the video time it was taken (when known)."""
+    thumbs: list[dict[str, Any]] = []
+    seen: set[Path] = set()
+
+    def add(path: str, label: str, ts: float | None, idx: int | None, healed: str | None) -> None:
+        href = _rel_href(path, run_dir)
+        if not href or Path(path).resolve() in seen:
+            return
+        seen.add(Path(path).resolve())
+        thumbs.append(
+            {"href": href, "label": label, "timestamp_sec": ts, "step_index": idx, "healed_to": healed}
+        )
+
+    for s in r.step_records:
+        if s.screenshot_path:
+            add(s.screenshot_path, f"Step {s.index} · {s.action}", s.timestamp_sec, s.index, s.healed_to)
+    for shot in r.screenshots:
+        stem = Path(shot).stem
+        is_final = stem.startswith("final")
+        label = "Final screen" if is_final else stem.replace("_", " ")
+        add(shot, label, r.duration_sec if is_final else None, None, None)
+    return thumbs
+
+
 def _prepare_view_rows(results: list[FlowRunResult], run_dir: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for r in results:
@@ -86,6 +129,9 @@ def _prepare_view_rows(results: list[FlowRunResult], run_dir: Path) -> list[dict
                 "screenshot_hrefs": [h for s in r.screenshots if (h := _rel_href(s, run_dir))],
                 "keyframe_hrefs": [h for k in r.video_audit.keyframes if (h := _rel_href(k, run_dir))],
                 "log_preview": log_preview,
+                "agent_brief": build_agent_brief(r, run_dir),
+                "step_thumbs": _step_thumbs(r, run_dir),
+                **_row_triage(r),
             }
         )
     return rows
@@ -167,9 +213,18 @@ def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path
     export_allure_results(summary, run_dir / "allure-results")
 
     templates_dir = Path(__file__).parent / "templates"
-    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
+    # "html.j2" matters: logs, errors and briefs are untrusted text in the run report.
+    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html", "html.j2"]))
 
     rows = _prepare_view_rows(summary.results, run_dir)
+    failure_clusters = cluster_failures(summary.results)
+    cluster_of = {
+        (i["project_name"], i["flow_id"], i["device_serial"]): c for c in failure_clusters for i in c["items"]
+    }
+    for row in rows:
+        r = row["data"]
+        if cluster := cluster_of.get((r.project_name, r.flow_id, r.device_serial)):
+            row.update(cluster_key=cluster["cluster_key"], **_triage_fields(cluster["triage_tag"]))
     failures = [row for row in rows if row["data"].final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR)]
     projects = sorted({r.project_name for r in summary.results})
     journeys = sorted({r.journey for r in summary.results})
@@ -180,6 +235,7 @@ def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path
         counts=summary.counts,
         rows=rows,
         failures=failures,
+        failure_clusters=failure_clusters,
         projects=projects,
         journeys=journeys,
         devices=devices,

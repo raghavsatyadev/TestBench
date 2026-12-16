@@ -128,6 +128,7 @@ class FlowStep(BaseModel):
     value: str | None = None
     timeout_sec: int = 15
     screenshot: bool = True
+    showcase: bool = False
     note: str = ""
 
 
@@ -158,6 +159,8 @@ class FlowSpec(BaseModel):
     timeout_sec: int = 180
     privacy_blur: bool = False
     privacy_blur_video: bool = False
+    showcase: bool = False
+    showcase_theme: Literal["light", "dark", "auto"] = "auto"
     storage_state: str | None = None  # web only: saved sign-in from `tb web-login`
     visual_diff_threshold_pct: float = 8.0
     source_file: str = ""
@@ -207,6 +210,61 @@ class LaymanDiagnosis(BaseModel):
     suggested_fix: str = ""
     key_log_excerpt: str = ""
     model_used: str = ""
+    triage_tag: Literal["APP_BUG", "OUTDATED_TEST", "DEVICE_HICCUP", "UNKNOWN"] = "UNKNOWN"
+    cluster_key: str = ""
+
+
+class SelectorHealSuggestion(BaseModel):
+    step_index: int
+    action: str
+    old_target: str
+    new_target: str
+    yaml_suggestion: str = ""
+    source_file: str = ""
+    confidence: float = 0.0
+    reason: str = ""
+
+
+class StepRecord(BaseModel):
+    index: int
+    action: str
+    target: str = ""
+    timestamp_sec: float = 0.0
+    screenshot_path: str | None = None
+    note: str = ""
+    healed_to: str | None = None
+
+
+class A11yIssue(BaseModel):
+    rule: str  # touch_target | missing_label | clipped_or_overlap | low_contrast | axe_violation
+    severity: Literal["error", "warning", "info"] = "warning"
+    message: str
+    node_summary: str = ""
+    bounds: str = ""
+
+
+class A11yAuditResult(BaseModel):
+    status: Literal["OK", "ISSUES_FOUND", "SKIPPED"] = "SKIPPED"
+    checked_nodes: int = 0
+    error_count: int = 0
+    warning_count: int = 0
+    issues: list[A11yIssue] = Field(default_factory=list)
+
+
+class PerfRegressionResult(BaseModel):
+    status: Literal["OK", "REGRESSION", "NO_BASELINE", "SKIPPED"] = "SKIPPED"
+    badge_text: str = ""
+    baseline_runs: int = 0
+    alerts: list[str] = Field(default_factory=list)
+    deltas: dict[str, Any] = Field(default_factory=dict)
+
+
+class ShowcaseExportResult(BaseModel):
+    exported: bool = False
+    output_dir: str = ""
+    screenshots: list[str] = Field(default_factory=list)
+    video_path: str | None = None
+    poster_path: str | None = None
 
 
 class FlowRunResult(BaseModel):
@@ -232,12 +290,17 @@ class FlowRunResult(BaseModel):
     crash_detected: bool = False
     video_file: str | None = None
     screenshots: list[str] = Field(default_factory=list)
+    step_records: list[StepRecord] = Field(default_factory=list)
+    healed_selectors: list[SelectorHealSuggestion] = Field(default_factory=list)
     ui_dump_file: str | None = None
     privacy_blurred: bool = False
     video_privacy_blurred: bool = False
     video_audit: VideoAuditResult = Field(default_factory=VideoAuditResult)
     visual_diff: VisualDiffResult = Field(default_factory=VisualDiffResult)
     artifact_audit: ArtifactAuditResult = Field(default_factory=ArtifactAuditResult)
+    a11y_audit: A11yAuditResult = Field(default_factory=A11yAuditResult)
+    perf_regression: PerfRegressionResult = Field(default_factory=PerfRegressionResult)
+    showcase_export: ShowcaseExportResult = Field(default_factory=ShowcaseExportResult)
     diagnosis: LaymanDiagnosis | None = None
     diff_vs_prev: Literal["NEW_FAIL", "FIXED", "PERSISTENT_FAIL", "UNCHANGED", "NEW"] = "NEW"
     metrics: dict[str, Any] = Field(default_factory=dict)

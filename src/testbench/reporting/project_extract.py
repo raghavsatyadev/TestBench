@@ -11,7 +11,11 @@ from typing import Any
 
 from jinja2 import Environment
 
+from testbench.audit.layman_explainer import TRIAGE_LABELS, cluster_failures, triage_tag_for_result
 from testbench.models import FlowRunResult, SuiteRunSummary, Verdict
+from testbench.reporting.agent_brief import build_agent_brief
+
+_TRIAGE_CLASSES = {"APP_BUG": "pill-fail", "OUTDATED_TEST": "pill-warn", "DEVICE_HICCUP": "pill-info"}
 
 
 def _safe_folder_name(name: str) -> str:
@@ -166,6 +170,23 @@ def extract_project_reports(
             if log_dst and log_dst.exists():
                 log_preview = "\n".join(log_dst.read_text(encoding="utf-8", errors="replace").splitlines()[-250:])
 
+            triage_tag = ""
+            if res.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
+                triage_tag = (
+                    res.diagnosis.triage_tag
+                    if res.diagnosis and res.diagnosis.triage_tag in TRIAGE_LABELS
+                    else triage_tag_for_result(res, res.diagnosis.key_log_excerpt if res.diagnosis else "")
+                )
+            step_thumbs = [
+                {
+                    "href": href,
+                    "label": "Final screen" if Path(href).stem.startswith("final") else Path(href).stem.replace("_", " "),
+                    "timestamp_sec": None,
+                    "step_index": None,
+                    "healed_to": None,
+                }
+                for href in shot_hrefs
+            ]
             rows.append(
                 {
                     "data": res,
@@ -176,8 +197,12 @@ def extract_project_reports(
                     "contact_sheet_href": contact_dst.relative_to(proj_dir).as_posix() if contact_dst else None,
                     "visual_diff_href": diff_dst.relative_to(proj_dir).as_posix() if diff_dst else None,
                     "screenshot_hrefs": shot_hrefs,
+                    "step_thumbs": step_thumbs,
                     "keyframe_hrefs": [],
                     "log_preview": log_preview,
+                    "agent_brief": build_agent_brief(res, proj_dir),
+                    "triage_label": TRIAGE_LABELS.get(triage_tag, ""),
+                    "triage_class": _TRIAGE_CLASSES.get(triage_tag, ""),
                 }
             )
 
@@ -201,6 +226,7 @@ def extract_project_reports(
             counts=counts,
             rows=rows,
             failures=failures,
+            failure_clusters=cluster_failures(all_proj_results),
             projects=[proj_name],
             journeys=sorted({r.journey for r in all_proj_results}),
             devices=sorted({r.device_name for r in all_proj_results}),

@@ -11,285 +11,83 @@
 <style>
 {% include "design_system.css.j2" %}
 
-.filter-bar {
-  position: sticky;
-  top: 10px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  margin-bottom: 18px;
-  background: var(--md-surface-low);
-  border: 1px solid var(--md-outline-variant);
-  border-radius: var(--radius-lg);
-}
+.filter-bar { position: sticky; top: 10px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 18px; background: var(--md-surface-low); border: 1px solid var(--md-outline-variant); border-radius: var(--radius-lg); }
 .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
-.f-chip {
-  padding: 7px 14px;
-  border-radius: var(--radius-pill);
-  border: none;
-  background: var(--md-surface-container);
-  color: var(--md-on-surface-variant);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-spring);
-}
+.f-chip { padding: 7px 14px; border-radius: var(--radius-pill); border: none; background: var(--md-surface-container); color: var(--md-on-surface-variant); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-spring); }
 .f-chip:hover { background: var(--md-surface-high); color: var(--md-on-surface); }
 .f-chip:active { transform: scale(0.96); }
-.f-chip.active {
-  background: var(--md-primary-container);
-  color: var(--md-on-primary-container);
-}
-.search-box {
-  min-height: 38px;
-  padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--md-outline-variant);
-  background: var(--md-surface-container);
-  color: var(--md-on-surface);
-  font: inherit;
-  font-size: 13px;
-  width: 240px;
-  max-width: 100%;
-  appearance: none;
-}
+.f-chip.active { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.search-box { min-height: 38px; padding: 6px 14px; border-radius: var(--radius-pill); border: 1px solid var(--md-outline-variant); background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; width: 240px; max-width: 100%; appearance: none; }
 .search-box:focus { outline: 2px solid var(--md-primary); border-color: transparent; background: var(--md-surface); }
+
+.clusters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.cluster-chip { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 44px; padding: 8px 14px; border: 1px solid var(--md-outline-variant); border-radius: var(--radius-md); background: var(--md-surface-low); color: var(--md-on-surface); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color 150ms ease, transform 160ms var(--ease-spring); }
+.cluster-chip:hover { background: var(--md-surface-high); }
+.cluster-chip:active { transform: scale(0.985); }
+.cluster-chip .pill { flex-shrink: 0; }
+.cluster-title { min-width: 0; overflow-wrap: anywhere; }
 
 .flow-list { display: flex; flex-direction: column; gap: 16px; }
 .flow-card { padding: 18px 20px; }
 .flow-card.is-fail { border-color: color-mix(in srgb, var(--st-fail-accent) 42%, var(--md-outline-variant)); }
 .flow-card.is-fg { border-color: color-mix(in srgb, var(--st-warn-accent) 45%, var(--md-outline-variant)); }
 .flow-card.is-pass { border-color: var(--md-outline-variant); }
-
-.flow-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
+.flow-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.flow-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 100%; }
 .flow-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .flow-sub { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--md-on-surface-variant); }
+.flow-card .pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 /* Concise Layman Callout — tonal surface inside card, no double border */
-.layman-box {
-  margin-top: 14px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-container);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
-}
+.layman-box { margin-top: 14px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--md-surface-container); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .layman-box.warn-tint { background: color-mix(in srgb, var(--st-warn-bg) 35%, var(--md-surface-container)); }
 .layman-box.fail-tint { background: color-mix(in srgb, var(--st-fail-bg) 35%, var(--md-surface-container)); }
 .layman-item { min-width: 0; }
 .layman-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--md-on-surface-variant); }
 .layman-v { font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
 
-/* Video Proof Banner */
-.video-proof-bar {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-container);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
+.video-proof-bar { margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--md-surface-container); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 
-/* Media Stage */
-.media-grid {
-  margin-top: 14px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
+.media-grid { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .media-grid.single { grid-template-columns: minmax(0, 1fr); }
-.video-stage {
-  background: #070a10;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  border: 1px solid var(--md-outline-variant);
-}
-.video-stage video {
-  width: 100%;
-  max-height: 440px;
-  display: block;
-  object-fit: contain;
-  background: #070a10;
-}
-.ts-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  background: var(--md-surface-container);
-  border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
-}
-.ts-btn {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--md-surface-low);
-  color: var(--md-on-surface);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.4;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 150ms ease, transform 160ms var(--ease-spring);
-}
-.ts-btn .num {
-  white-space: nowrap;
-  flex-shrink: 0;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--md-primary-container);
-  color: var(--md-on-primary-container);
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1.4;
-}
+.video-stage { background: #070a10; border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--md-outline-variant); }
+.video-stage video { width: 100%; max-height: 440px; display: block; object-fit: contain; background: #070a10; }
+.ts-strip { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--md-surface-container); border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent); }
+.ts-btn { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); border: none; background: var(--md-surface-low); color: var(--md-on-surface); font: inherit; font-size: 13px; line-height: 1.4; font-weight: 500; cursor: pointer; text-align: left; transition: background-color 150ms ease, transform 160ms var(--ease-spring); }
+.ts-btn .num { white-space: nowrap; flex-shrink: 0; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--md-primary-container); color: var(--md-on-primary-container); font-size: 11.5px; font-weight: 700; line-height: 1.4; }
 .ts-btn:hover { background: var(--md-surface-high); }
 .ts-btn:active { transform: scale(0.985); }
 
-.artifact-strip {
-  margin-top: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.artifact-warn {
-  margin-top: 10px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--st-warn-bg) 45%, var(--md-surface-container));
-  color: var(--st-warn-fg);
-  font-size: 13px;
-}
+.artifact-strip { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.artifact-warn { margin-top: 10px; padding: 10px 14px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--st-warn-bg) 45%, var(--md-surface-container)); color: var(--st-warn-fg); font-size: 13px; }
+.heal-item { margin-top: 6px; min-width: 0; overflow-wrap: anywhere; }
+.heal-item code { display: block; white-space: pre-wrap; font-size: 11.5px; }
 
-.shot-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 8px;
-}
-.shot-thumb {
-  display: block;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  border: 1px solid var(--md-outline-variant);
-  background: var(--md-surface-container);
-  cursor: zoom-in;
-}
+.shot-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.shot-thumb { display: block; position: relative; min-width: 0; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--md-outline-variant); background: var(--md-surface-container); cursor: zoom-in; }
+.shot-thumb.seek { cursor: pointer; }
 .shot-thumb img { width: 100%; height: 148px; object-fit: cover; display: block; }
 .shot-cap { font-size: 11px; padding: 4px 6px; color: var(--md-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-time, .shot-zoom { position: absolute; border-radius: var(--radius-pill); background: rgb(18 24 36 / 0.82); color: #fff; font-size: 11px; font-weight: 700; }
+.shot-time { left: 6px; top: 122px; padding: 2px 8px; }
+.shot-zoom { right: 4px; top: 4px; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgb(255 255 255 / 0.22); cursor: zoom-in; }
 
-/* Collapsible Engineering Details — tonal container inside card, no double border */
-details.eng-drawer {
-  margin-top: 14px;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-container);
-  overflow: hidden;
-}
-details.eng-drawer summary {
-  padding: 12px 14px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--md-on-surface-variant);
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  user-select: none;
-}
+details.eng-drawer { margin-top: 14px; border-radius: var(--radius-md); background: var(--md-surface-container); overflow: hidden; }
+details.eng-drawer summary { padding: 12px 14px; font-size: 13px; font-weight: 700; color: var(--md-on-surface-variant); cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; user-select: none; }
 details.eng-drawer summary::-webkit-details-marker { display: none; }
-.eng-chev {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
-  background: var(--md-surface-high);
-  color: var(--md-on-surface-variant);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: transform 220ms var(--ease-spring), background-color 150ms ease, color 150ms ease;
-}
-details.eng-drawer[open] .eng-chev {
-  transform: rotate(180deg);
-  background: var(--md-primary-container);
-  color: var(--md-on-primary-container);
-}
-.eng-body {
-  padding: 0 14px 14px;
-  border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+.eng-chev { width: 28px; height: 28px; border-radius: var(--radius-pill); background: var(--md-surface-high); color: var(--md-on-surface-variant); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: transform 220ms var(--ease-spring), background-color 150ms ease, color 150ms ease; }
+details.eng-drawer[open] .eng-chev { transform: rotate(180deg); background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.eng-body { padding: 0 14px 14px; border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.eng-body > div { min-width: 0; }
 .metric-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; }
-pre.log-box {
-  margin: 0;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--md-surface);
-  border: 1px solid var(--md-outline-variant);
-  font-size: 11.5px;
-  line-height: 1.45;
-  overflow-x: auto;
-  max-height: 280px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
+pre.log-box { position: relative; margin: 0; padding: 12px; border-radius: var(--radius-sm); background: var(--md-surface); border: 1px solid var(--md-outline-variant); font-size: 11.5px; line-height: 1.45; overflow-x: auto; max-height: 280px; white-space: pre-wrap; word-break: break-word; }
+.trace-line { display: block; min-height: 1.45em; border-radius: 4px; }
+.trace-line.hit { background: var(--md-primary-container); color: var(--md-on-primary-container); font-weight: 600; }
 
-/* Lightbox */
-.lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgb(5 8 15 / 0.9);
-  backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
+.lightbox { position: fixed; inset: 0; z-index: 100; background: rgb(5 8 15 / 0.9); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .lightbox[hidden] { display: none; }
 .lightbox img { max-width: 100%; max-height: 90vh; border-radius: var(--radius-md); box-shadow: var(--shadow-modal); }
-.lightbox-close {
-  position: fixed;
-  top: 14px;
-  right: 14px;
-  z-index: 101;
-  width: 42px;
-  height: 42px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgb(255 255 255 / 0.22);
-  background: rgb(18 24 36 / 0.78);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
+.lightbox-close { position: fixed; top: 14px; right: 14px; z-index: 101; width: 42px; height: 42px; border-radius: var(--radius-pill); border: 1px solid rgb(255 255 255 / 0.22); background: rgb(18 24 36 / 0.78); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 
 @media (max-width: 780px) {
   .media-grid { grid-template-columns: minmax(0, 1fr); }
@@ -338,6 +136,20 @@ pre.log-box {
     <input id="flow-search" class="search-box" type="search" placeholder="Search app, journey, device..." />
   </section>
 
+  {% set clusters = failure_clusters | default([]) %}
+  {% if clusters %}
+  <section class="clusters" aria-label="Failure clusters">
+    <div class="layman-k num">Failure Clusters ({{ clusters | length }})</div>
+    {% for c in clusters %}
+    <button type="button" class="cluster-chip" data-q="{{ c.cluster_key | lower }}" title="{{ c.sample_why }}" onclick="filterByCluster(this.dataset.q)">
+      <span class="pill pill-neutral num">{{ c.count }}&times;</span>
+      <span class="pill {% if c.triage_tag == 'APP_BUG' %}pill-fail{% elif c.triage_tag == 'OUTDATED_TEST' %}pill-warn{% else %}pill-info{% endif %}">{{ c.triage_label }}</span>
+      <span class="cluster-title">{{ c.title }}</span>
+    </button>
+    {% endfor %}
+  </section>
+  {% endif %}
+
   <section class="flow-list" id="flow-list">
     {% for row in rows %}
     {% set r = row.data %}
@@ -346,9 +158,11 @@ pre.log-box {
     {% set is_fg = (v == 'FALSE_GREEN') %}
     {% set is_fail = (v in ('FAIL', 'ERROR')) %}
     {% set is_pass = (v in ('PASS', 'FLAKY')) %}
+    {% set thumbs = row.step_thumbs | default([]) %}
+    {% set has_shots = thumbs or row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href %}
     <article class="card flow-card {% if is_fg %}is-fg{% elif is_fail %}is-fail{% elif is_pass %}is-pass{% endif %}"
              data-verdict="{% if is_fg or is_fail %}attention{% else %}pass{% endif %}"
-             data-search="{{ (r.project_name ~ ' ' ~ r.flow_name ~ ' ' ~ r.journey ~ ' ' ~ r.device_name ~ ' ' ~ v) | lower }}">
+             data-search="{{ (r.project_name ~ ' ' ~ r.flow_name ~ ' ' ~ r.journey ~ ' ' ~ r.device_name ~ ' ' ~ v ~ ' ' ~ (row.cluster_key | default(''))) | lower }}">
       <div class="flow-head">
         <div style="min-width:0;flex:1 1 240px;">
           <h3 class="flow-title">{{ r.project_name }} &mdash; {{ r.flow_name }}</h3>
@@ -359,31 +173,43 @@ pre.log-box {
             {% if r.diff_vs_prev and r.diff_vs_prev not in ('UNCHANGED', 'NEW') %}
             <span class="pill {% if r.diff_vs_prev == 'FIXED' %}pill-pass{% else %}pill-fail{% endif %}">{{ r.diff_vs_prev }}</span>
             {% endif %}
+            {% if row.triage_label | default('') %}<span class="pill {{ row.triage_class }}">{{ row.triage_label }}</span>{% endif %}
+            {% if r.perf_regression and r.perf_regression.status == 'REGRESSION' %}
+            <span class="pill pill-warn" title="{{ r.perf_regression.alerts | join('; ') }}">{{ r.perf_regression.badge_text }}</span>
+            {% endif %}
+            {% if r.showcase_export and r.showcase_export.exported %}
+            <span class="pill pill-pass" title="{{ r.showcase_export.output_dir }}">Showcase Exported</span>
+            {% endif %}
           </div>
         </div>
-        <span class="pill {% if is_fg %}pill-warn{% elif is_fail %}pill-fail{% elif is_pass %}pill-pass{% else %}pill-neutral{% endif %}">
-          {% if is_fg %}FALSE GREEN (Video Caught){% elif is_pass %}VERIFIED PASS{% else %}{{ v }}{% endif %}
-        </span>
+        <div class="flow-actions">
+          <span class="pill {% if is_fg %}pill-warn{% elif is_fail %}pill-fail{% elif is_pass %}pill-pass{% else %}pill-neutral{% endif %}">
+            {% if is_fg %}FALSE GREEN (Video Caught){% elif is_pass %}VERIFIED PASS{% else %}{{ v }}{% endif %}
+          </span>
+          {% if row.agent_brief | default('') %}
+          <button type="button" class="btn btn-tonal" style="min-height:36px;padding:0 14px;font-size:12.5px;" onclick="copyAgentBrief(this, {{ flow_idx }})">Copy for Agent</button>
+          <textarea id="brief-{{ flow_idx }}" hidden>{{ row.agent_brief }}</textarea>
+          {% endif %}
+        </div>
       </div>
 
       {% if r.diagnosis %}
       <div class="layman-box {% if is_fg %}warn-tint{% elif is_fail %}fail-tint{% endif %}">
-        <div class="layman-item">
-          <div class="layman-k">What we tried</div>
-          <div class="layman-v">{{ r.diagnosis.what_user_tried }}</div>
+        {% for label, text in (('What we tried', r.diagnosis.what_user_tried), ('What went wrong', r.diagnosis.what_happened), ('Why (in plain English)', r.diagnosis.why_in_layman_terms), ('Next step', r.diagnosis.suggested_fix)) %}
+        <div class="layman-item"><div class="layman-k">{{ label }}</div><div class="layman-v">{{ text }}</div></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if r.healed_selectors %}
+      <div class="artifact-warn">
+        <strong>Auto-healed selectors — update your YAML:</strong>
+        {% for h in r.healed_selectors %}
+        <div class="heal-item">
+          <span class="num">Step {{ h.step_index }}</span> {{ h.action }}: <span class="mono">{{ h.old_target }} -&gt; {{ h.new_target }}</span>
+          {% if h.yaml_suggestion %}<code>{{ h.yaml_suggestion }}</code>{% endif %}
         </div>
-        <div class="layman-item">
-          <div class="layman-k">What went wrong</div>
-          <div class="layman-v">{{ r.diagnosis.what_happened }}</div>
-        </div>
-        <div class="layman-item">
-          <div class="layman-k">Why (in plain English)</div>
-          <div class="layman-v">{{ r.diagnosis.why_in_layman_terms }}</div>
-        </div>
-        <div class="layman-item">
-          <div class="layman-k">Next step</div>
-          <div class="layman-v">{{ r.diagnosis.suggested_fix }}</div>
-        </div>
+        {% endfor %}
       </div>
       {% endif %}
 
@@ -401,15 +227,9 @@ pre.log-box {
 
       {% if r.artifact_audit and r.artifact_audit.status != 'SKIPPED' %}
       <div class="artifact-strip">
-        {% if r.artifact_audit.video_ok is not none %}
-        <span class="pill {% if r.artifact_audit.video_ok %}pill-pass{% else %}pill-warn{% endif %}">Video: {{ 'OK' if r.artifact_audit.video_ok else 'Issue' }}</span>
-        {% endif %}
-        {% if r.artifact_audit.screenshots_ok is not none %}
-        <span class="pill {% if r.artifact_audit.screenshots_ok %}pill-pass{% else %}pill-warn{% endif %}">Screenshots: {{ 'OK' if r.artifact_audit.screenshots_ok else 'Issue' }}</span>
-        {% endif %}
-        {% if r.artifact_audit.logs_ok is not none %}
-        <span class="pill {% if r.artifact_audit.logs_ok %}pill-pass{% else %}pill-warn{% endif %}">Logs: {{ 'OK' if r.artifact_audit.logs_ok else 'Issue' }}</span>
-        {% endif %}
+        {% for label, ok in (('Video', r.artifact_audit.video_ok), ('Screenshots', r.artifact_audit.screenshots_ok), ('Logs', r.artifact_audit.logs_ok)) %}
+        {% if ok is not none %}<span class="pill {% if ok %}pill-pass{% else %}pill-warn{% endif %}">{{ label }}: {{ 'OK' if ok else 'Issue' }}</span>{% endif %}
+        {% endfor %}
         {% if r.artifact_audit.capture_attempts > 1 %}
         <span class="pill pill-info num">{{ r.artifact_audit.capture_attempts }} capture passes</span>
         {% endif %}
@@ -422,8 +242,8 @@ pre.log-box {
       {% endif %}
       {% endif %}
 
-      {% if row.video_href or row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href %}
-      <div class="media-grid {% if not row.video_href or not (row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href) %}single{% endif %}">
+      {% if row.video_href or has_shots %}
+      <div class="media-grid {% if not row.video_href or not has_shots %}single{% endif %}">
         {% if row.video_href %}
         <div class="video-stage">
           <video id="vid-{{ flow_idx }}" controls playsinline preload="metadata" {% if row.screenshot_hrefs %}poster="{{ row.screenshot_hrefs[-1] }}"{% endif %} src="{{ row.video_href }}"></video>
@@ -442,23 +262,38 @@ pre.log-box {
         </div>
         {% endif %}
 
-        {% if row.screenshot_hrefs or row.visual_diff_href or row.contact_sheet_href %}
+        {% if has_shots %}
         <div style="min-width:0;">
           <div class="shot-strip">
+            {% for th in thumbs %}
+            {% set can_seek = row.video_href and th.timestamp_sec is not none %}
+            <div class="shot-thumb {% if can_seek %}seek{% endif %}" role="button" tabindex="0" data-src="{{ th.href }}" title="{{ th.label }}{% if th.healed_to %} (healed to {{ th.healed_to }}){% endif %}"
+                 onclick="{% if can_seek %}scrubStep('vid-{{ flow_idx }}', {{ flow_idx }}, {{ th.timestamp_sec }}, {{ th.step_index if th.step_index is not none else 'null' }}){% else %}openLightbox(this.dataset.src){% endif %}">
+              <img loading="lazy" src="{{ th.href }}" alt="{{ th.label }}" />
+              <div class="shot-cap">{{ th.label }}</div>
+              {% if can_seek %}
+              <span class="shot-time num">&#9654; {{ '%.1f' | format(th.timestamp_sec) }}s</span>
+              <button type="button" class="shot-zoom" aria-label="Enlarge screenshot" onclick="event.stopPropagation(); openLightbox(this.parentElement.dataset.src)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+              </button>
+              {% endif %}
+            </div>
+            {% else %}
             {% for sh in row.screenshot_hrefs %}
-            <div class="shot-thumb" onclick="openLightbox('{{ sh }}')">
+            <div class="shot-thumb" role="button" tabindex="0" data-src="{{ sh }}" onclick="openLightbox(this.dataset.src)">
               <img loading="lazy" src="{{ sh }}" alt="Step screenshot {{ loop.index }}" />
               <div class="shot-cap">Step {{ loop.index }}</div>
             </div>
             {% endfor %}
+            {% endfor %}
             {% if row.contact_sheet_href %}
-            <div class="shot-thumb" onclick="openLightbox('{{ row.contact_sheet_href }}')">
+            <div class="shot-thumb" role="button" tabindex="0" data-src="{{ row.contact_sheet_href }}" onclick="openLightbox(this.dataset.src)">
               <img loading="lazy" src="{{ row.contact_sheet_href }}" alt="Video audit contact sheet" />
               <div class="shot-cap">Audit Sheet</div>
             </div>
             {% endif %}
             {% if row.visual_diff_href %}
-            <div class="shot-thumb" onclick="openLightbox('{{ row.visual_diff_href }}')">
+            <div class="shot-thumb" role="button" tabindex="0" data-src="{{ row.visual_diff_href }}" onclick="openLightbox(this.dataset.src)">
               <img loading="lazy" src="{{ row.visual_diff_href }}" alt="Visual baseline diff" />
               <div class="shot-cap">Diff ({{ r.visual_diff.diff_pct }}%)</div>
             </div>
@@ -478,21 +313,29 @@ pre.log-box {
         </summary>
         <div class="eng-body">
           <div class="metric-chips num">
+            {% set p95 = r.metrics.get('frame_p95_ms') or r.metrics.get('p95_frame_ms') %}
+            {% set mem = r.metrics.get('mem_pss_mb') or r.metrics.get('pss_mb') %}
             <span class="pill pill-neutral">Driver: {{ r.driver }}</span>
             <span class="pill pill-neutral">Runner: {{ r.runner_verdict.value }}</span>
             <span class="pill pill-neutral">Attempts: {{ r.attempts }}</span>
             {% if r.metrics.launch_ms %}<span class="pill pill-info">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
             {% if r.metrics.jank_pct is defined %}<span class="pill pill-info">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
-            {% if r.metrics.p95_frame_ms is defined %}<span class="pill pill-info">p95 Frame: {{ r.metrics.p95_frame_ms }}ms</span>{% endif %}
-            {% if r.metrics.pss_mb is defined %}<span class="pill pill-info">RAM: {{ r.metrics.pss_mb }} MB</span>{% endif %}
+            {% if p95 %}<span class="pill pill-info">p95 Frame: {{ p95 }}ms</span>{% endif %}
+            {% if mem %}<span class="pill pill-info">RAM: {{ mem }} MB</span>{% endif %}
             {% if r.visual_diff and r.visual_diff.status != 'SKIPPED' %}
             <span class="pill pill-neutral">Baseline: {{ r.visual_diff.status }} ({{ r.visual_diff.diff_pct }}%)</span>
             {% endif %}
-            {% if row.video_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.video_href }}" download>Download MP4</a>{% endif %}
-            {% if row.log_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.log_href }}">Download Log</a>{% endif %}
-            {% if row.trace_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.trace_href }}">Download Trace</a>{% endif %}
-            {% if row.ui_dump_href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ row.ui_dump_href }}">UI XML</a>{% endif %}
+            {% for href, label in ((row.video_href, 'Download MP4'), (row.log_href, 'Download Log'), (row.trace_href, 'Download Trace'), (row.ui_dump_href, 'UI XML')) %}
+            {% if href %}<a class="btn btn-tonal" style="min-height:28px;padding:0 12px;font-size:12px;" href="{{ href }}" {% if label == 'Download MP4' %}download{% endif %}>{{ label }}</a>{% endif %}
+            {% endfor %}
           </div>
+          {% if r.a11y_audit and r.a11y_audit.issues %}
+          <div>
+            <div class="layman-k" style="margin-bottom:4px;">Accessibility Audit <span class="pill {% if r.a11y_audit.error_count %}pill-fail{% else %}pill-warn{% endif %} num">{{ r.a11y_audit.issues | length }} issue{{ '' if r.a11y_audit.issues | length == 1 else 's' }}</span></div>
+            <pre class="log-box">{% for i in r.a11y_audit.issues %}[{{ i.severity | upper }}] {{ i.rule }}: {{ i.message }}{% if i.node_summary %} ({{ i.node_summary }}){% endif %}
+{% endfor %}</pre>
+          </div>
+          {% endif %}
           {% if r.video_audit and (r.video_audit.matched_expectations or r.video_audit.missed_expectations) %}
           <div>
             <div class="layman-k" style="margin-bottom:4px;">Visual Expectations Audit</div>
@@ -504,7 +347,7 @@ pre.log-box {
           {% if r.runner_stdout %}
           <div>
             <div class="layman-k" style="margin-bottom:4px;">Step Execution Trace</div>
-            <pre class="log-box">{{ r.runner_stdout }}</pre>
+            <pre class="log-box" id="trace-{{ flow_idx }}">{% for line in r.runner_stdout.splitlines() %}<span class="trace-line" data-step="{% if line.startswith('Step ') %}{{ line.split(':')[0][5:] }}{% endif %}">{{ line }}</span>{% endfor %}</pre>
           </div>
           {% endif %}
           {% if r.error_message %}
@@ -516,7 +359,7 @@ pre.log-box {
           {% if row.log_preview %}
           <div>
             <div class="layman-k" style="margin-bottom:4px;">Component Logs ({{ r.component_log_lines }} lines)</div>
-            <pre class="log-box">{{ row.log_preview }}</pre>
+            <pre class="log-box" id="log-{{ flow_idx }}">{{ row.log_preview }}</pre>
           </div>
           {% endif %}
         </div>
@@ -533,77 +376,6 @@ pre.log-box {
   <img id="lightbox-img" src="" alt="Enlarged screenshot" onclick="event.stopPropagation()" />
 </div>
 
-<script>
-function seekVid(id, sec) {
-  const v = document.getElementById(id);
-  if (!v) return;
-  v.currentTime = Math.max(0, Number(sec) || 0);
-  v.play().catch(() => {});
-  v.scrollIntoView({ behavior: "smooth", block: "center" });
-}
-let _lightboxPushed = false;
-function openLightbox(src) {
-  const lb = document.getElementById("lightbox");
-  document.getElementById("lightbox-img").src = src;
-  lb.hidden = false;
-  document.body.style.overflow = "hidden";
-  if (!_lightboxPushed) {
-    try { history.pushState({ tbLightbox: true }, ""); _lightboxPushed = true; } catch (e) {}
-  }
-}
-function _hideLightboxDom() {
-  const lb = document.getElementById("lightbox");
-  lb.hidden = true;
-  document.body.style.overflow = "";
-}
-function closeLightbox() {
-  const lb = document.getElementById("lightbox");
-  if (lb.hidden) return;
-  _hideLightboxDom();
-  if (_lightboxPushed) {
-    _lightboxPushed = false;
-    try { history.back(); } catch (e) {}
-  }
-}
-window.addEventListener("popstate", () => {
-  const lb = document.getElementById("lightbox");
-  if (!lb.hidden) {
-    _lightboxPushed = false;
-    _hideLightboxDom();
-  }
-});
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
-
-(function () {
-  let activeFilter = "all";
-  const searchEl = document.getElementById("flow-search");
-  const cards = Array.from(document.querySelectorAll(".flow-card"));
-  const apply = () => {
-    const q = (searchEl.value || "").trim().toLowerCase();
-    cards.forEach((c) => {
-      const matchFilter = activeFilter === "all" || c.dataset.verdict === activeFilter;
-      const matchSearch = !q || (c.dataset.search || "").includes(q);
-      c.hidden = !(matchFilter && matchSearch);
-    });
-  };
-  document.querySelectorAll(".f-chip[data-filter]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeFilter = btn.dataset.filter;
-      document.querySelectorAll(".f-chip[data-filter]").forEach((b) => b.classList.toggle("active", b === btn));
-      apply();
-    });
-  });
-  const toggleBtn = document.getElementById("toggle-all-details");
-  if (toggleBtn) {
-    let allOpen = true;
-    toggleBtn.addEventListener("click", () => {
-      allOpen = !allOpen;
-      document.querySelectorAll("details.eng-drawer").forEach((d) => { d.open = allOpen; });
-      toggleBtn.textContent = allOpen ? "Collapse Details" : "Expand Details";
-    });
-  }
-  searchEl.addEventListener("input", apply);
-})();
-</script>
+<script>{% include "run_report.js.j2" %}</script>
 </body>
 </html>

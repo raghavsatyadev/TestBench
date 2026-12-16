@@ -8,7 +8,9 @@ from typing import Any
 
 import httpx
 
+from testbench.audit.a11y_audit import audit_android_ui
 from testbench.audit.layman_explainer import LaymanExplainer
+from testbench.audit.perf_regression import evaluate_perf_regressions
 from testbench.audit.video_auditor import IndependentVideoAuditor, apply_independent_verdict
 from testbench.audit.visual_diff import compare_with_baseline
 from testbench.capture.artifact_validator import validate_flow_artifacts
@@ -21,6 +23,7 @@ from testbench.controllers.mobly_android import SafeAndroidController, discover_
 from testbench.controllers.server_fixture import ServerFixtureManager
 from testbench.models import BenchConfig, FlowSpec, SuiteRunSummary, Verdict
 from testbench.reporting.html_report import generate_reports
+from testbench.reporting.showcase_export import export_showcase_media
 
 
 def check_ollama_models(cfg: BenchConfig) -> tuple[bool, list[str]]:
@@ -111,6 +114,7 @@ def apply_phase_c(
     update_baselines: bool = False,
     privacy_blur: bool = False,
     privacy_blur_video: bool = False,
+    export_showcase: bool = False,
 ) -> SuiteRunSummary:
     """Run Phase C (blind video audit, visual baseline diff, layman diagnosis, optional PII blur) on any SuiteRunSummary."""
     auditor = IndependentVideoAuditor(cfg, use_vlm=audit_video, escalate_cloud=escalate_cloud)
@@ -144,9 +148,27 @@ def apply_phase_c(
         if res.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
             res.diagnosis = explainer.explain(flow, res)
 
-        # Apply PII blur AFTER blind VLM audit & baseline diff so AI sees full screen while saved HTML images stay redacted
+        if res.ui_dump_file and Path(res.ui_dump_file).exists() and res.a11y_audit.status == "SKIPPED":
+            # A blurred screenshot would fake contrast issues, so re-audits of redacted runs go without one
+            shot = Path(res.screenshots[-1]) if res.screenshots and not res.privacy_blurred else None
+            res.a11y_audit = audit_android_ui(Path(res.ui_dump_file), shot)
+
         with_video = privacy_blur_video or flow.privacy_blur_video
-        if privacy_blur or flow.privacy_blur or with_video or res.privacy_blurred:
+        will_blur = privacy_blur or flow.privacy_blur or with_video or res.privacy_blurred
+        # Showcase media lands outside art_dir, where redaction never reaches: only export clean, unhealed PASS runs
+        can_showcase = (
+            not will_blur
+            and res.final_verdict == Verdict.PASS
+            and res.visual_diff.status != "REGRESSION"
+            and not res.healed_selectors
+        )
+        if can_showcase:
+            res.showcase_export = export_showcase_media(
+                flow, res, cfg.root_dir / "reports" / "showcase", ffmpeg_bin=cfg.tools.ffmpeg, force=export_showcase
+            )
+
+        # Apply PII blur AFTER blind VLM audit & baseline diff so AI sees full screen while saved HTML images stay redacted
+        if will_blur:
             redact_flow_artifacts(
                 res,
                 art_dir,
@@ -155,6 +177,7 @@ def apply_phase_c(
                 quarantine_dir=cfg.root_dir / "tmp" / "unredacted",
                 ffmpeg_bin=cfg.tools.ffmpeg,
             )
+    evaluate_perf_regressions(cfg.root_dir / "reports", summary)
     return summary
 
 
@@ -173,6 +196,7 @@ def reaudit_saved_run(
     update_baselines: bool = False,
     privacy_blur: bool = False,
     privacy_blur_video: bool = False,
+    export_showcase: bool = False,
 ) -> tuple[Path, Path]:
     """Re-run blind video audit + layman explainer + HTML generation offline from a saved run directory."""
     summary_file = run_dir / "summary.json"
@@ -201,5 +225,6 @@ def reaudit_saved_run(
         update_baselines=update_baselines,
         privacy_blur=privacy_blur,
         privacy_blur_video=privacy_blur_video,
+        export_showcase=export_showcase,
     )
     return generate_reports(cfg.root_dir / "reports", summary)

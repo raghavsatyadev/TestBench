@@ -11,7 +11,8 @@ from typing import Any, Callable
 
 from playwright.sync_api import Browser, sync_playwright
 
-from testbench.models import FlowStep, WebConfig
+from testbench.audit.a11y_audit import audit_web_page
+from testbench.models import A11yAuditResult, FlowStep, WebConfig
 
 
 class _LocalStaticServer:
@@ -124,12 +125,14 @@ def run_web_flow(
     network_errors: list[str] = []
     screenshots: list[str] = []
     trace_lines: list[str] = []
+    step_records: list[dict[str, Any]] = []
+    a11y = A11yAuditResult()
     video_path: str | None = None
     ok = True
     error_msg = ""
 
     def _execute(base_url: str) -> None:
-        nonlocal ok, error_msg, video_path
+        nonlocal ok, error_msg, video_path, a11y
         # Use even dimensions for libx264 yuv420p and force 1x scale so screencast never pads grey canvas
         viewport = {"width": 412, "height": 916} if mobile_viewport else {"width": 1366, "height": 860}
         with sync_playwright() as pw:
@@ -145,6 +148,7 @@ def run_web_flow(
                 storage_state=str(storage_state) if storage_state else None,
             )
             page = context.new_page()
+            t0 = time.monotonic()  # video recording starts with the page
             page.on("console", lambda m: console_logs.append(f"[{m.type.upper()}] {m.text}"))
             page.on("pageerror", lambda e: console_logs.append(f"[PAGEERROR] {e}"))
             page.on(
@@ -156,6 +160,16 @@ def run_web_flow(
                 for idx, step in enumerate(steps, start=1):
                     act = step.action.lower()
                     timeout_ms = step.timeout_sec * 1000
+                    # Stamped at step start so the report can seek the video there
+                    record: dict[str, Any] = {
+                        "index": idx,
+                        "action": act,
+                        "target": step.target or "",
+                        "timestamp_sec": round(time.monotonic() - t0, 2),
+                        "screenshot_path": None,
+                        "note": "",
+                    }
+                    step_records.append(record)
                     if act == "goto":
                         target = step.target or "/"
                         url = target if target.startswith("http") else base_url.rstrip("/") + "/" + target.lstrip("/")
@@ -234,6 +248,7 @@ def run_web_flow(
                             page.wait_for_timeout(400)
                             trace_lines.append(f"Step {idx}: optional click {step.target}")
                         except Exception:
+                            record["note"] = "skipped (not visible)"
                             trace_lines.append(f"Step {idx}: optional click {step.target} skipped (not visible)")
                     elif act == "fill":
                         page.locator(step.target or "").first.fill(step.value or "", timeout=timeout_ms)
@@ -273,16 +288,23 @@ def run_web_flow(
                         shot = shots_dir / f"step_{idx:02d}_{act}.png"
                         page.screenshot(path=str(shot), full_page=False)
                         screenshots.append(str(shot))
+                        record["screenshot_path"] = str(shot)
             except Exception as exc:
                 ok = False
                 error_msg = str(exc)
+                if step_records:
+                    step_records[-1]["note"] = error_msg
                 fail_shot = shots_dir / "failure.png"
                 try:
                     page.screenshot(path=str(fail_shot), full_page=False)
                     screenshots.append(str(fail_shot))
+                    if step_records:
+                        step_records[-1]["screenshot_path"] = str(fail_shot)
                 except Exception:
                     pass
             finally:
+                if ok:
+                    a11y = audit_web_page(page)
                 raw_vid = page.video.path() if page.video else None
                 context.close()
                 browser.close()
@@ -304,4 +326,6 @@ def run_web_flow(
         "network_errors": network_errors,
         "screenshots": screenshots,
         "video_file": video_path,
+        "step_records": step_records,
+        "a11y_audit": a11y.model_dump(),
     }

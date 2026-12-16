@@ -24,6 +24,7 @@ from testbench.drivers.maestro_driver import run_maestro_flow
 from testbench.drivers.static_driver import run_static_command
 from testbench.settings_store import resolve_project_dir
 from testbench.models import (
+    A11yAuditResult,
     BenchConfig,
     DiscoveredDevice,
     DriverKind,
@@ -31,6 +32,8 @@ from testbench.models import (
     FlowSpec,
     Precondition,
     ProjectConfig,
+    SelectorHealSuggestion,
+    StepRecord,
     Verdict,
 )
 
@@ -265,6 +268,8 @@ class JourneyRunner:
             crash_detected=bool(log_info["crash_detected"]),
             video_file=video_file,
             screenshots=out["screenshots"],
+            step_records=[StepRecord.model_validate(s) for s in out.get("step_records", [])],
+            a11y_audit=A11yAuditResult.model_validate(out["a11y_audit"]) if out.get("a11y_audit") else A11yAuditResult(),
         )
 
     def _run_desktop(
@@ -398,6 +403,7 @@ class JourneyRunner:
         reset_gfxinfo(self.cfg.tools.adb, device.serial, app_id)
         recorder = AndroidVideoRecorder(device.serial, artifacts_dir / "recording.mp4", self.cfg.tools.scrcpy, self.cfg.tools.adb)
         recorder.start()
+        flow_t0 = time.monotonic()
 
         shots: list[str] = []
         stdout = ""
@@ -419,7 +425,7 @@ class JourneyRunner:
             else:
                 # AndroidWorld + Mobly native step execution (fast & reliable, works on MIUI + Samsung + Emulator)
                 ok, stdout, err, step_shots, step_metrics = run_androidworld_steps(
-                    self.aw, ctrl, app_id, flow, artifacts_dir / "screenshots"
+                    self.aw, ctrl, app_id, flow, artifacts_dir / "screenshots", cfg=self.cfg, flow_t0=flow_t0
                 )
                 shots.extend(step_shots)
                 metrics.update(step_metrics)
@@ -433,6 +439,8 @@ class JourneyRunner:
             vid = recorder.stop()
             ctrl.disable_auto_rotate()
 
+        step_records = [StepRecord.model_validate(s) for s in metrics.pop("_step_records", [])]
+        healed = [SelectorHealSuggestion.model_validate(s) for s in metrics.pop("_healed_selectors", [])]
         log_info = collector.collect_android_logs(
             serial=device.serial,
             package=app_id,
@@ -445,6 +453,7 @@ class JourneyRunner:
 
         finished = datetime.now()
         verdict = Verdict.PASS if ok else Verdict.FAIL
+        final_verdict = Verdict.FLAKY if (verdict == Verdict.PASS and healed) else verdict
         return FlowRunResult(
             flow_id=flow.id,
             project_id=project.id,
@@ -458,7 +467,7 @@ class JourneyRunner:
             finished_at=finished,
             duration_sec=round((finished - started).total_seconds(), 2),
             runner_verdict=verdict,
-            final_verdict=verdict,
+            final_verdict=final_verdict,
             error_message=err,
             runner_stdout=stdout,
             component_log_file=str(log_info["path"]),
@@ -469,6 +478,8 @@ class JourneyRunner:
             screenshots=shots,
             ui_dump_file=str(ui_dump_path),
             metrics=metrics,
+            step_records=step_records,
+            healed_selectors=healed,
         )
 
     def _resolve_maestro_path(self, project: ProjectConfig, raw_path: str) -> Path:

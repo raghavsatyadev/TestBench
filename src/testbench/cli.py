@@ -20,6 +20,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from testbench.config_loader import load_config, load_flows, repo_root
@@ -34,6 +35,7 @@ from testbench.controllers.mobly_android import (
 )
 from testbench.drivers.build_driver import build_and_install_project
 from testbench.drivers.journey_runner import JourneyRunner
+from testbench.drivers.release_check import run_safe_release_check
 from testbench.git_scope import detect_changed_projects
 from testbench.models import DiscoveredDevice, FlowRunResult, SuiteRunSummary, Verdict
 from testbench.reporting.html_report import generate_reports, rebuild_date_index
@@ -208,6 +210,7 @@ def run(
     retries: int = typer.Option(1, "--retries", help="Flake retry count on failed flows"),
     serve: bool = typer.Option(False, "--serve", help="Start home Wi-Fi report server after finishing"),
     port: int = typer.Option(8787, "--port", help="Port for --serve"),
+    export_showcase: bool = typer.Option(False, "--export-showcase", help="Export compressed Portfolio/README media"),
 ) -> None:
     """Run Phase A (optional build), Phase B (isolated E2E + video/logs), Phase C (blind video audit + layman HTML)."""
     cfg = load_config()
@@ -305,7 +308,7 @@ def run(
         cfg, summary, flow_lookup,
         audit_video=audit_video, escalate_cloud=escalate_cloud,
         explain_failures=explain_failures, update_baselines=update_baselines,
-        privacy_blur=privacy_blur, privacy_blur_video=privacy_blur_video,
+        privacy_blur=privacy_blur, privacy_blur_video=privacy_blur_video, export_showcase=export_showcase,
     )
     summary.finished_at = datetime.now()
     summary.duration_sec = round((summary.finished_at - started).total_seconds(), 2)
@@ -327,15 +330,53 @@ def audit(
     update_baselines: bool = typer.Option(False, "--update-baselines", help="Save screenshots as visual baselines"),
     privacy_blur: bool = typer.Option(False, "--privacy-blur", help="Blur central PII region in screenshots"),
     privacy_blur_video: bool = typer.Option(False, "--privacy-blur-video", help="Also blur video recordings"),
+    export_showcase: bool = typer.Option(False, "--export-showcase", help="Export compressed Portfolio/README media"),
 ) -> None:
     """Re-run blind video audit, visual baseline diff, and plain-English diagnosis offline from saved recordings."""
     cfg = load_config()
     run_html, master_html = reaudit_saved_run(
         cfg, run_dir.resolve(),
         escalate_cloud=escalate_cloud, update_baselines=update_baselines, privacy_blur=privacy_blur,
-        privacy_blur_video=privacy_blur_video,
+        privacy_blur_video=privacy_blur_video, export_showcase=export_showcase,
     )
     console.print(f"[green]Re-audited offline![/]\nRun Report: {run_html}\nAll Dates:  {master_html}")
+
+
+@app.command("release-check")
+def release_check(
+    project: str = typer.Option(..., "-p", "--project", help="Android project id"),
+    release_variant: str = typer.Option("ProdRelease", "--release-variant", help="Release build variant"),
+    avd: str = typer.Option("P10P", "--avd", help="Emulator used for the release smoke test"),
+    keep_emulator: bool = typer.Option(False, "--keep-emulator", help="Leave the started emulator running"),
+) -> None:
+    """Build Dev + Release, smoke the release on an emulator, install on phones only when green."""
+    cfg = load_config()
+    res = run_safe_release_check(
+        cfg, project, release_variant=release_variant, avd_name=avd, keep_emulator=keep_emulator
+    )
+    for label, build in (("Dev build", res["dev_build"]), ("Release build", res["release_build"])):
+        if build:
+            status = "[green]OK[/]" if build["ok"] else "[red]FAILED[/]"
+            console.print(f"{label} ({build['variant']}): {status}")
+        else:
+            console.print(f"{label}: [dim]not run[/]")
+
+    smoke = res["smoke_result"]
+    verdict = smoke["final_verdict"] if smoke else "not run"
+    green = bool(smoke) and verdict in ("PASS", "FLAKY") and not smoke["crash_detected"]
+    console.print(f"{escape(avd)} smoke: [{'green' if green else 'red'}]{verdict}[/]")
+
+    for inst in res["phone_installs"]:
+        outcome = "[green]installed[/]" if inst["ok"] else f"[red]{escape(inst['msg'])}[/]"
+        console.print(f"Phone {escape(inst['device'])}: {outcome}")
+    if not res["phone_installs"]:
+        console.print("Phones: none connected" if green else "Phones: [yellow]gated, untouched[/]")
+
+    if res["error"]:
+        console.print(f"[red]{escape(res['error'])}[/]")
+    if res["report_html"]:
+        console.print(f"Report: {escape(res['report_html'])}")
+    raise typer.Exit(code=0 if res["ok"] else 1)
 
 
 @app.command("web-login")

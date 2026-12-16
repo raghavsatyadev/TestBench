@@ -1,0 +1,146 @@
+function seekVid(id, sec) {
+  const v = document.getElementById(id);
+  if (!v) return;
+  v.currentTime = Math.max(0, Number(sec) || 0);
+  v.play().catch(() => {});
+  v.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function _markLines(pre, matches) {
+  let first = null;
+  pre.querySelectorAll(".trace-line").forEach((line) => {
+    const hit = matches(line);
+    line.classList.toggle("hit", hit);
+    if (hit && !first) first = line;
+  });
+  // Scroll only inside the <pre>, so the page stays on the video.
+  if (first) pre.scrollTop = first.offsetTop - pre.clientHeight / 2;
+}
+
+function scrubStep(vidId, flowIdx, sec, stepIdx) {
+  seekVid(vidId, sec);
+  if (stepIdx === null || stepIdx === undefined) return;
+  const trace = document.getElementById("trace-" + flowIdx);
+  const log = document.getElementById("log-" + flowIdx);
+  const target = trace || log;
+  if (target) target.closest("details").open = true;
+  if (trace) _markLines(trace, (l) => l.dataset.step === String(stepIdx));
+  if (log) {
+    if (!log.querySelector(".trace-line")) {
+      const spans = log.textContent.split("\n").map((text) => {
+        const span = document.createElement("span");
+        span.className = "trace-line";
+        span.textContent = text;
+        return span;
+      });
+      log.replaceChildren(...spans);
+    }
+    const re = new RegExp("\\bstep[ _#]?0*" + Number(stepIdx) + "(?!\\d)", "i");
+    _markLines(log, (l) => re.test(l.textContent));
+  }
+}
+
+function _legacyCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.readOnly = true;
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px;";
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+  return ok;
+}
+
+function copyAgentBrief(btn, flowIdx) {
+  const src = document.getElementById("brief-" + flowIdx);
+  if (!src) return;
+  const text = src.value;
+  const done = (ok) => {
+    btn.textContent = ok ? "Copied!" : "Copy failed";
+    clearTimeout(btn._timer);
+    btn._timer = setTimeout(() => { btn.textContent = "Copy for Agent"; }, 1800);
+  };
+  // navigator.clipboard is unavailable over plain HTTP on a LAN IP.
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => done(true), () => done(_legacyCopy(text)));
+  } else {
+    done(_legacyCopy(text));
+  }
+}
+
+function filterByCluster(query) {
+  const searchEl = document.getElementById("flow-search");
+  document.querySelector('.f-chip[data-filter="all"]').click();
+  searchEl.value = searchEl.value === query ? "" : query;
+  searchEl.dispatchEvent(new Event("input"));
+}
+
+let _lightboxPushed = false;
+function openLightbox(src) {
+  const lb = document.getElementById("lightbox");
+  document.getElementById("lightbox-img").src = src;
+  lb.hidden = false;
+  document.body.style.overflow = "hidden";
+  if (!_lightboxPushed) {
+    try { history.pushState({ tbLightbox: true }, ""); _lightboxPushed = true; } catch (e) {}
+  }
+}
+function _hideLightboxDom() {
+  document.getElementById("lightbox").hidden = true;
+  document.body.style.overflow = "";
+}
+function closeLightbox() {
+  if (document.getElementById("lightbox").hidden) return;
+  _hideLightboxDom();
+  if (_lightboxPushed) {
+    _lightboxPushed = false;
+    try { history.back(); } catch (e) {}
+  }
+}
+window.addEventListener("popstate", () => {
+  if (!document.getElementById("lightbox").hidden) {
+    _lightboxPushed = false;
+    _hideLightboxDom();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeLightbox();
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".shot-thumb")) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
+
+(function () {
+  let activeFilter = "all";
+  const searchEl = document.getElementById("flow-search");
+  const cards = Array.from(document.querySelectorAll(".flow-card"));
+  const apply = () => {
+    const q = (searchEl.value || "").trim().toLowerCase();
+    cards.forEach((c) => {
+      const matchFilter = activeFilter === "all" || c.dataset.verdict === activeFilter;
+      const matchSearch = !q || (c.dataset.search || "").includes(q);
+      c.hidden = !(matchFilter && matchSearch);
+    });
+  };
+  document.querySelectorAll(".f-chip[data-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeFilter = btn.dataset.filter;
+      document.querySelectorAll(".f-chip[data-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+      apply();
+    });
+  });
+  const toggleBtn = document.getElementById("toggle-all-details");
+  if (toggleBtn) {
+    let allOpen = true;
+    toggleBtn.addEventListener("click", () => {
+      allOpen = !allOpen;
+      document.querySelectorAll("details.eng-drawer").forEach((d) => { d.open = allOpen; });
+      toggleBtn.textContent = allOpen ? "Collapse Details" : "Expand Details";
+    });
+  }
+  searchEl.addEventListener("input", apply);
+})();

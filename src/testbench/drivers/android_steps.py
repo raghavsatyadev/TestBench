@@ -8,10 +8,12 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
+from testbench.audit.vlm_locate import format_yaml_heal_suggestion, locate_visual_target
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.mobly_android import SafeAndroidController
-from testbench.models import FlowSpec
+from testbench.models import BenchConfig, FlowSpec, SelectorHealSuggestion, StepRecord
 
 _BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
@@ -163,20 +165,81 @@ def _launch_app(
     return True, f"launch {app_id}"
 
 
+def _locate(
+    aw: AndroidWorldClient,
+    ctrl: SafeAndroidController,
+    cfg: BenchConfig,
+    shot: Path,
+    query: str,
+    mode: str,
+) -> dict[str, Any] | None:
+    """Screenshot the current screen and ask the local VLM for `query`."""
+    try:
+        if not aw.screenshot(ctrl.serial, shot):
+            return None
+        sw, sh = _screen_size(ctrl.adb, ctrl.serial)
+        # `wm size` stays portrait when the app is in landscape; follow the screenshot's PNG header.
+        header = shot.read_bytes()[:24]
+        if header.startswith(b"\x89PNG"):
+            landscape = int.from_bytes(header[16:20], "big") > int.from_bytes(header[20:24], "big")
+            if landscape != (sw > sh):
+                sw, sh = sh, sw
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return locate_visual_target(cfg, shot, query, (sw, sh), mode=mode)
+
+
+def _heal_suggestion(
+    flow: FlowSpec,
+    idx: int,
+    action: str,
+    old_target: str,
+    hit: dict[str, Any],
+) -> dict[str, Any]:
+    return SelectorHealSuggestion(
+        step_index=idx,
+        action=action,
+        old_target=old_target,
+        new_target=hit["new_label"],
+        yaml_suggestion=format_yaml_heal_suggestion(action, old_target, hit["new_label"]),
+        source_file=flow.source_file,
+        confidence=hit["confidence"],
+        reason=hit["reason"],
+    ).model_dump()
+
+
 def run_androidworld_steps(
     aw: AndroidWorldClient,
     ctrl: SafeAndroidController,
     app_id: str,
     flow: FlowSpec,
     shots_dir: Path,
+    cfg: BenchConfig | None = None,
+    flow_t0: float | None = None,
 ) -> tuple[bool, str, str, list[str], dict[str, object]]:
-    """Execute declarative Android steps via AndroidWorld MCP + ADB."""
+    """Execute declarative Android steps via AndroidWorld MCP + ADB.
+
+    `cfg` enables local-VLM `tap_visual` and selector auto-heal; `flow_t0` (a `time.monotonic()` value,
+    e.g. recording start) anchors step timestamps.
+    """
     shots: list[str] = []
     trace: list[str] = []
-    metrics: dict[str, object] = {}
+    step_records: list[dict[str, Any]] = []
+    healed: list[dict[str, Any]] = []
+    metrics: dict[str, object] = {"_step_records": step_records, "_healed_selectors": healed}
+    t0 = flow_t0 if flow_t0 is not None else time.monotonic()
 
     for idx, step in enumerate(flow.steps, start=1):
         act = step.action.lower()
+        record = StepRecord(
+            index=idx,
+            action=act,
+            # typed text may be a credential: never copy it into the report
+            target="" if act == "type" else (step.target or step.value or ""),
+            timestamp_sec=round(time.monotonic() - t0, 2),
+            note=step.note,
+        ).model_dump()
+        step_records.append(record)
         if act == "launch":
             ok_l, msg_l = _launch_app(aw, ctrl, app_id, metrics)
             if not ok_l:
@@ -209,9 +272,22 @@ def run_androidworld_steps(
                 if time.time() >= deadline:
                     break
                 time.sleep(1.0)
-            if not found:
+            hit = None
+            if not found and cfg is not None:
+                hit = _locate(aw, ctrl, cfg, shots_dir / f"step_{idx:02d}_heal.png", step.value or "", "rename_heal")
+                # Require whole-word presence of the healed label in the actual UI tree (never pass on VLM alone)
+                if hit:
+                    lbl = hit.get("new_label") or ""
+                    if not lbl or not re.search(rf"(?<!\w){re.escape(lbl)}(?!\w)", dump, re.IGNORECASE):
+                        hit = None
+            if hit:
+                healed.append(_heal_suggestion(flow, idx, act, step.value or "", hit))
+                record["healed_to"] = hit["new_label"]
+                trace.append(f"Step {idx}: [AUTO-HEALED] '{step.value}' -> '{hit['new_label']}'")
+            elif not found:
                 return False, "\n".join(trace), f"Step {idx}: None of {needles} found in UI tree", shots, metrics
-            trace.append(f"Step {idx}: verified UI contains one of {needles}")
+            else:
+                trace.append(f"Step {idx}: verified UI contains one of {needles}")
         elif act == "assert_ui_not_text":
             needles = [n.strip() for n in (step.value or "").split("|") if n.strip()]
             dump = html.unescape(aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_ui.xml"))
@@ -242,7 +318,24 @@ def run_androidworld_steps(
                 if coords or time.time() >= deadline:
                     break
                 time.sleep(0.8)
-            if not coords:
+            hit = None
+            healed_coords: tuple[int, int] | None = None
+            if not coords and not optional and cfg is not None:
+                hit = _locate(aw, ctrl, cfg, shots_dir / f"step_{idx:02d}_heal.png", step.target or "", "rename_heal")
+                # Resolve the healed label in the real UI tree so we never blindly tap raw VLM coords on a rename
+                if hit and hit.get("new_label"):
+                    healed_coords = find_text_bounds_center(dump, hit["new_label"])
+                if not healed_coords:
+                    hit = None
+            if hit and healed_coords:
+                aw.tap(ctrl.serial, healed_coords[0], healed_coords[1])
+                time.sleep(1.2)
+                healed.append(_heal_suggestion(flow, idx, act, step.target or "", hit))
+                record["healed_to"] = hit["new_label"]
+                trace.append(
+                    f"Step {idx}: [AUTO-HEALED] '{step.target}' -> '{hit['new_label']}' at {healed_coords}"
+                )
+            elif not coords:
                 if optional:
                     trace.append(f"Step {idx}: optional tap '{step.target}' not present (skipped)")
                 else:
@@ -257,6 +350,25 @@ def run_androidworld_steps(
                 aw.tap(ctrl.serial, coords[0], coords[1])
                 time.sleep(1.2)
                 trace.append(f"Step {idx}: tapped '{step.target}' at {coords}")
+        elif act == "tap_visual":
+            query = (step.target or step.value or "").strip()
+            fail = ""
+            hit = None
+            if not query:
+                fail = "tap_visual needs a plain-English description in `target` or `value`"
+            elif cfg is None:
+                fail = f"tap_visual '{query}' needs the bench config (local VLM) which was not provided"
+            else:
+                hit = _locate(aw, ctrl, cfg, shots_dir / f"step_{idx:02d}_pre_visual.png", query, "tap_visual")
+                if not hit:
+                    fail = f"Local VLM could not locate '{query}' (not visible, low confidence, or Ollama unavailable)"
+            if not hit:
+                return False, "\n".join(trace), f"Step {idx}: {fail}", shots, metrics
+            aw.tap(ctrl.serial, hit["x"], hit["y"])
+            time.sleep(1.2)
+            trace.append(
+                f"Step {idx}: tap_visual '{query}' at ({hit['x']}, {hit['y']}) (conf={hit['confidence']:.2f})"
+            )
         elif act in ("swipe_up", "swipe_down", "swipe_left", "swipe_right"):
             sw, sh = _screen_size(ctrl.adb, ctrl.serial)
             if act == "swipe_up":
@@ -323,5 +435,6 @@ def run_androidworld_steps(
             s_path = shots_dir / f"step_{idx:02d}_{act}.png"
             if aw.screenshot(ctrl.serial, s_path):
                 shots.append(str(s_path))
+                record["screenshot_path"] = str(s_path)
 
     return True, "\n".join(trace), "", shots, metrics
