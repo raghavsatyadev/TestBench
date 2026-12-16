@@ -139,8 +139,8 @@
 .ts-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: 8px;
+  padding: 6px 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--md-outline-variant);
   background: var(--md-surface-low);
@@ -152,7 +152,24 @@
   max-width: 100%;
   text-align: left;
 }
+.ts-btn .num { white-space: nowrap; flex-shrink: 0; color: var(--md-primary); font-weight: 700; }
 .ts-btn:hover { border-color: var(--md-primary); }
+
+.artifact-strip {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.artifact-warn {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--st-warn-bg) 45%, var(--md-surface-container));
+  color: var(--st-warn-fg);
+  font-size: 13px;
+}
 
 .shot-strip {
   display: grid;
@@ -351,11 +368,34 @@ pre.log-box {
       </div>
       {% endif %}
 
+      {% if r.artifact_audit and r.artifact_audit.status != 'SKIPPED' %}
+      <div class="artifact-strip">
+        {% if r.artifact_audit.video_ok is not none %}
+        <span class="pill {% if r.artifact_audit.video_ok %}pill-pass{% else %}pill-warn{% endif %}">Video: {{ 'OK' if r.artifact_audit.video_ok else 'Issue' }}</span>
+        {% endif %}
+        {% if r.artifact_audit.screenshots_ok is not none %}
+        <span class="pill {% if r.artifact_audit.screenshots_ok %}pill-pass{% else %}pill-warn{% endif %}">Screenshots: {{ 'OK' if r.artifact_audit.screenshots_ok else 'Issue' }}</span>
+        {% endif %}
+        {% if r.artifact_audit.logs_ok is not none %}
+        <span class="pill {% if r.artifact_audit.logs_ok %}pill-pass{% else %}pill-warn{% endif %}">Logs: {{ 'OK' if r.artifact_audit.logs_ok else 'Issue' }}</span>
+        {% endif %}
+        {% if r.artifact_audit.capture_attempts > 1 %}
+        <span class="pill pill-info num">{{ r.artifact_audit.capture_attempts }} capture passes</span>
+        {% endif %}
+      </div>
+      {% if r.artifact_audit.issues %}
+      <div class="artifact-warn">
+        <strong>Recording issue noted (after {{ r.artifact_audit.capture_attempts }} pass{{ '' if r.artifact_audit.capture_attempts == 1 else 'es' }}):</strong>
+        {{ r.artifact_audit.issues | join(' · ') }}
+      </div>
+      {% endif %}
+      {% endif %}
+
       {% if row.video_href or row.screenshot_hrefs or row.visual_diff_href %}
       <div class="media-grid {% if not row.video_href or not (row.screenshot_hrefs or row.visual_diff_href) %}single{% endif %}">
         {% if row.video_href %}
         <div class="video-stage">
-          <video id="vid-{{ flow_idx }}" controls playsinline preload="metadata" src="{{ row.video_href }}"></video>
+          <video id="vid-{{ flow_idx }}" controls playsinline preload="metadata" {% if row.screenshot_hrefs %}poster="{{ row.screenshot_hrefs[-1] }}"{% endif %} src="{{ row.video_href }}"></video>
           {% if r.video_audit and r.video_audit.findings %}
           <div class="ts-strip">
             {% for fnd in r.video_audit.findings %}

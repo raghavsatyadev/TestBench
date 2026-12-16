@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 from PIL import Image, ImageDraw, ImageStat
 
+from testbench.capture.artifact_validator import frame_health_check
 from testbench.models import (
     BenchConfig,
     FlowRunResult,
@@ -62,7 +63,9 @@ def extract_keyframes(
                 [
                     ffmpeg_bin, "-y", "-loglevel", "error",
                     "-ss", f"{ts:.2f}", "-i", str(video_path),
-                    "-frames:v", "1", "-vf", "scale='min(720,iw)':-2", "-q:v", "4",
+                    "-frames:v", "1",
+                    "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,scale='min(720,iw)':-2",
+                    "-q:v", "4",
                     str(frame_path),
                 ],
                 capture_output=True, timeout=20,
@@ -113,25 +116,18 @@ def _build_contact_sheet(frames: list[tuple[float, Path]], out_path: Path) -> Pa
 
 
 def _detect_blank_frames(frames: list[tuple[float, Path]]) -> list[VideoFinding]:
-    """Fast deterministic visual check: flag solid black or solid white frames."""
+    """Fast deterministic visual check: flag blank, frozen, or grey-padded recording frames."""
     findings: list[VideoFinding] = []
     for ts, fpath in frames:
-        try:
-            im = Image.open(fpath).convert("L")
-            stat = ImageStat.Stat(im)
-            stddev = stat.stddev[0]
-            mean = stat.mean[0]
-            if stddev < 3.5:
-                kind = "black/blank" if mean < 20 else ("solid white/blank" if mean > 235 else "frozen solid-color")
-                findings.append(
-                    VideoFinding(
-                        timestamp_sec=ts,
-                        observation=f"Screen appears completely {kind} (pixel variance {stddev:.1f}).",
-                        severity="error",
-                    )
+        ok, reason = frame_health_check(fpath)
+        if not ok:
+            findings.append(
+                VideoFinding(
+                    timestamp_sec=ts,
+                    observation=f"Recording frame defect: {reason}",
+                    severity="error",
                 )
-        except Exception:
-            continue
+            )
     return findings
 
 

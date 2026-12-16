@@ -1,0 +1,58 @@
+"""Windows Desktop CUA flow execution with continuous gdigrab video and component logs."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+from testbench.capture.logs import ComponentLogCollector
+from testbench.capture.recorder import DesktopVideoRecorder, normalize_mp4
+from testbench.controllers.desktop_cua import DesktopCuaController
+from testbench.models import BenchConfig, FlowRunResult, FlowSpec, ProjectConfig, Verdict
+
+
+def run_desktop_flow(
+    cfg: BenchConfig,
+    cua: DesktopCuaController,
+    project: ProjectConfig,
+    flow: FlowSpec,
+    artifacts_dir: Path,
+    started: datetime,
+) -> FlowRunResult:
+    """Execute a Windows Desktop flow via cua-driver with normalized H.264 MP4 recording."""
+    assert project.desktop is not None
+    recorder = DesktopVideoRecorder(project.desktop.window_title, artifacts_dir / "recording.mp4", cfg.tools.ffmpeg)
+    recorder.start()
+    try:
+        ok, log_text, shots = cua.execute_steps(project.desktop, flow.steps, artifacts_dir / "screenshots")
+    finally:
+        vid = recorder.stop()
+        if vid is not None:
+            vid = normalize_mp4(vid, artifacts_dir / "recording.mp4", cfg.tools.ffmpeg)
+
+    collector = ComponentLogCollector(cfg.tools.adb)
+    log_info = collector.write_text_logs(log_text.splitlines(), artifacts_dir / "component.log")
+    finished = datetime.now()
+    verdict = Verdict.PASS if ok else Verdict.FAIL
+    return FlowRunResult(
+        flow_id=flow.id,
+        project_id=project.id,
+        project_name=project.name,
+        flow_name=flow.name,
+        journey=flow.journey,
+        driver=flow.driver.value,
+        device_serial="windows-desktop",
+        device_name=f"Windows Desktop ({project.desktop.window_title})",
+        started_at=started,
+        finished_at=finished,
+        duration_sec=round((finished - started).total_seconds(), 2),
+        runner_verdict=verdict,
+        final_verdict=verdict,
+        error_message="" if ok else log_text,
+        runner_stdout=log_text,
+        component_log_file=str(log_info["path"]),
+        component_log_lines=int(log_info["lines"]),
+        error_log_count=int(log_info["error_count"]),
+        video_file=str(vid) if vid else None,
+        screenshots=shots,
+    )

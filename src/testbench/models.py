@@ -188,6 +188,15 @@ class VisualDiffResult(BaseModel):
     diff_image_path: str | None = None
 
 
+class ArtifactAuditResult(BaseModel):
+    status: Literal["OK", "ISSUES_FOUND", "SKIPPED"] = "SKIPPED"
+    capture_attempts: int = 1
+    video_ok: bool | None = None
+    screenshots_ok: bool | None = None
+    logs_ok: bool | None = None
+    issues: list[str] = Field(default_factory=list)
+
+
 class LaymanDiagnosis(BaseModel):
     what_user_tried: str = ""
     what_happened: str = ""
@@ -224,6 +233,7 @@ class FlowRunResult(BaseModel):
     ui_dump_file: str | None = None
     video_audit: VideoAuditResult = Field(default_factory=VideoAuditResult)
     visual_diff: VisualDiffResult = Field(default_factory=VisualDiffResult)
+    artifact_audit: ArtifactAuditResult = Field(default_factory=ArtifactAuditResult)
     diagnosis: LaymanDiagnosis | None = None
     diff_vs_prev: Literal["NEW_FAIL", "FIXED", "PERSISTENT_FAIL", "UNCHANGED", "NEW"] = "NEW"
     metrics: dict[str, Any] = Field(default_factory=dict)

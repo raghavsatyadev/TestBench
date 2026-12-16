@@ -7,10 +7,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from testbench.capture.artifact_validator import validate_flow_artifacts
 from testbench.capture.logs import ComponentLogCollector
 from testbench.capture.perf import collect_android_perf_metrics, reset_gfxinfo
 from testbench.capture.privacy import blur_sensitive_regions
-from testbench.capture.recorder import AndroidVideoRecorder, DesktopVideoRecorder, transcode_to_mp4
+from testbench.capture.recorder import AndroidVideoRecorder, transcode_to_mp4
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.artemis_client import ArtemisBridge
 from testbench.controllers.desktop_cua import DesktopCuaController
@@ -18,6 +19,7 @@ from testbench.controllers.mobly_android import DeviceSafetyError, SafeAndroidCo
 from testbench.controllers.server_fixture import ServerFixtureManager
 from testbench.controllers.web_playwright import run_web_flow
 from testbench.drivers.android_steps import run_androidworld_steps
+from testbench.drivers.desktop_runner import run_desktop_flow
 from testbench.drivers.maestro_driver import run_maestro_flow
 from testbench.drivers.static_driver import run_static_command
 from testbench.settings_store import resolve_project_dir
@@ -52,22 +54,43 @@ class JourneyRunner:
         artifacts_dir: Path,
         device: DiscoveredDevice | None = None,
         retries: int = 1,
+        capture_retries: int = 2,
     ) -> FlowRunResult:
-        """Run a flow with optional 1x flake retry on failure."""
-        attempt = 0
+        """Run a flow (1x flake retry on failure) and review artifacts with up to 2 extra capture passes."""
+        max_passes = 1 + max(retries, capture_retries)
+        capture_passes = 0
+        flake_retries_used = 0
         last_result: FlowRunResult | None = None
-        while attempt <= retries:
-            attempt += 1
-            attempt_dir = artifacts_dir if attempt == 1 else artifacts_dir / f"retry_{attempt}"
+
+        for pass_idx in range(1, max_passes + 1):
+            attempt_dir = artifacts_dir if pass_idx == 1 else artifacts_dir / f"pass_{pass_idx}"
             res = self._run_once(project, flow, attempt_dir, device)
-            res.attempts = attempt
-            if res.runner_verdict in (Verdict.PASS, Verdict.SKIPPED):
-                if attempt > 1 and res.runner_verdict == Verdict.PASS:
-                    res.final_verdict = Verdict.FLAKY
+            res.attempts = pass_idx
+            if res.final_verdict == Verdict.SKIPPED:
                 return res
+
+            capture_passes += 1
+            res.artifact_audit = validate_flow_artifacts(
+                flow, res, ffmpeg_bin=self.cfg.tools.ffmpeg, capture_attempts=capture_passes
+            )
             last_result = res
-            if flow.driver == DriverKind.STATIC_CMD:
-                break
+
+            artifacts_clean = res.artifact_audit.status == "OK"
+            if res.runner_verdict == Verdict.PASS:
+                if flake_retries_used > 0:
+                    res.final_verdict = Verdict.FLAKY
+                if artifacts_clean or capture_passes > capture_retries:
+                    return res
+                continue
+
+            # Failing test: retry for flake (non-static) or recording defect (up to capture_retries extra passes)
+            if not artifacts_clean and capture_passes <= capture_retries:
+                continue
+            if flow.driver != DriverKind.STATIC_CMD and flake_retries_used < retries:
+                flake_retries_used += 1
+                continue
+            return res
+
         assert last_result is not None
         return last_result
 
@@ -133,7 +156,8 @@ class JourneyRunner:
             timeout_sec=flow.timeout_sec,
         )
         collector = ComponentLogCollector(self.cfg.tools.adb)
-        log_info = collector.write_text_logs(stdout.splitlines(), artifacts_dir / "component.log")
+        log_lines = [f"[STATIC] exit={'0' if ok else '1'} cmd={flow.command or 'no-op'}", *stdout.splitlines()]
+        log_info = collector.write_text_logs(log_lines, artifacts_dir / "component.log")
         finished = datetime.now()
         verdict = Verdict.PASS if ok else Verdict.FAIL
         return FlowRunResult(
@@ -221,7 +245,7 @@ class JourneyRunner:
             journey=flow.journey,
             driver=flow.driver.value,
             device_serial="web-mobile" if mobile else "web-desktop",
-            device_name="Playwright Mobile (412x915)" if mobile else "Playwright Desktop (1366x860)",
+            device_name="Playwright Mobile (412x916)" if mobile else "Playwright Desktop (1366x860)",
             started_at=started,
             finished_at=finished,
             duration_sec=round((finished - started).total_seconds(), 2),
@@ -244,40 +268,7 @@ class JourneyRunner:
         artifacts_dir: Path,
         started: datetime,
     ) -> FlowRunResult:
-        assert project.desktop is not None
-        recorder = DesktopVideoRecorder(project.desktop.window_title, artifacts_dir / "recording.mp4", self.cfg.tools.ffmpeg)
-        recorder.start()
-        try:
-            ok, log_text, shots = self.cua.execute_steps(project.desktop, flow.steps, artifacts_dir / "screenshots")
-        finally:
-            vid = recorder.stop()
-
-        collector = ComponentLogCollector(self.cfg.tools.adb)
-        log_info = collector.write_text_logs(log_text.splitlines(), artifacts_dir / "component.log")
-        finished = datetime.now()
-        verdict = Verdict.PASS if ok else Verdict.FAIL
-        return FlowRunResult(
-            flow_id=flow.id,
-            project_id=project.id,
-            project_name=project.name,
-            flow_name=flow.name,
-            journey=flow.journey,
-            driver=flow.driver.value,
-            device_serial="windows-desktop",
-            device_name=f"Windows Desktop ({project.desktop.window_title})",
-            started_at=started,
-            finished_at=finished,
-            duration_sec=round((finished - started).total_seconds(), 2),
-            runner_verdict=verdict,
-            final_verdict=verdict,
-            error_message="" if ok else log_text,
-            runner_stdout=log_text,
-            component_log_file=str(log_info["path"]),
-            component_log_lines=int(log_info["lines"]),
-            error_log_count=int(log_info["error_count"]),
-            video_file=str(vid) if vid else None,
-            screenshots=shots,
-        )
+        return run_desktop_flow(self.cfg, self.cua, project, flow, artifacts_dir, started)
 
     def _run_android(
         self,

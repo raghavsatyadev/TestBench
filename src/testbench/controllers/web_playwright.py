@@ -45,12 +45,17 @@ class _LocalStaticServer:
             self._httpd.server_close()
 
 
-def _launch_browser(pw: Any) -> Browser:
-    """Launch Playwright Chromium, falling back to system Chrome or Edge if browsers aren't downloaded."""
+def _launch_browser(pw: Any, width: int, height: int) -> Browser:
+    """Launch Playwright Chromium, falling back to system Chrome or Edge with exact 1x scale & window size."""
+    launch_args = [
+        "--force-device-scale-factor=1",
+        f"--window-size={width},{height}",
+        "--hide-scrollbars",
+    ]
     for kwargs in (
-        {"headless": True},
-        {"headless": True, "channel": "chrome"},
-        {"headless": True, "channel": "msedge"},
+        {"headless": True, "args": launch_args},
+        {"headless": True, "channel": "chrome", "args": launch_args},
+        {"headless": True, "channel": "msedge", "args": launch_args},
     ):
         try:
             return pw.chromium.launch(**kwargs)
@@ -82,11 +87,15 @@ def run_web_flow(
 
     def _execute(base_url: str) -> None:
         nonlocal ok, error_msg, video_path
-        viewport = {"width": 412, "height": 915} if mobile_viewport else {"width": 1366, "height": 860}
+        # Use even dimensions for libx264 yuv420p and force 1x scale so screencast never pads grey canvas
+        viewport = {"width": 412, "height": 916} if mobile_viewport else {"width": 1366, "height": 860}
         with sync_playwright() as pw:
-            browser = _launch_browser(pw)
+            browser = _launch_browser(pw, viewport["width"], viewport["height"])
             context = browser.new_context(
                 viewport=viewport,
+                device_scale_factor=1,
+                is_mobile=mobile_viewport,
+                has_touch=mobile_viewport,
                 ignore_https_errors=web.ignore_https_errors,
                 record_video_dir=str(video_dir),
                 record_video_size=viewport,
@@ -106,8 +115,8 @@ def run_web_flow(
                     if act == "goto":
                         target = step.target or "/"
                         url = target if target.startswith("http") else base_url.rstrip("/") + "/" + target.lstrip("/")
-                        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-                        page.wait_for_timeout(600)
+                        page.goto(url, wait_until="networkidle", timeout=timeout_ms)
+                        page.wait_for_timeout(700)
                         trace_lines.append(f"Step {idx}: goto {url}")
                     elif act == "assert_visible":
                         locator = page.locator(step.target or "body").first

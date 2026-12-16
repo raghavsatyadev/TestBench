@@ -11,6 +11,7 @@ import httpx
 from testbench.audit.layman_explainer import LaymanExplainer
 from testbench.audit.video_auditor import IndependentVideoAuditor, apply_independent_verdict
 from testbench.audit.visual_diff import compare_with_baseline
+from testbench.capture.artifact_validator import validate_flow_artifacts
 from testbench.capture.privacy import blur_sensitive_regions
 from testbench.config_loader import load_flows
 from testbench.controllers.android_world import AndroidWorldClient
@@ -120,6 +121,13 @@ def apply_phase_c(
         if flow is None:
             continue
         art_dir = _artifact_dir_for_result(Path(summary.report_dir), res)
+        # Always review recorded video, screenshots, and logs for EVERY passing and failing flow
+        res.artifact_audit = validate_flow_artifacts(
+            flow,
+            res,
+            ffmpeg_bin=cfg.tools.ffmpeg,
+            capture_attempts=max(1, res.artifact_audit.capture_attempts or res.attempts),
+        )
         audit = auditor.audit_result(flow, res, art_dir)
         apply_independent_verdict(res, audit)
         res.visual_diff = compare_with_baseline(
