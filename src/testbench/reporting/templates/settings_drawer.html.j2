@@ -214,15 +214,33 @@
     }
   };
 
-  const openModal = () => {
-    backdrop.hidden = false;
-    document.body.style.overflow = "hidden";
-    fetchLive();
-  };
-  const closeModal = () => {
+  let settingsPushed = false;
+  const hideModalDom = () => {
     backdrop.hidden = true;
     document.body.style.overflow = "";
   };
+  const openModal = () => {
+    backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    if (!settingsPushed) {
+      try { history.pushState({ tbSettings: true }, ""); settingsPushed = true; } catch (e) {}
+    }
+    fetchLive();
+  };
+  const closeModal = () => {
+    if (backdrop.hidden) return;
+    hideModalDom();
+    if (settingsPushed) {
+      settingsPushed = false;
+      try { history.back(); } catch (e) {}
+    }
+  };
+  window.addEventListener("popstate", () => {
+    if (!backdrop.hidden) {
+      settingsPushed = false;
+      hideModalDom();
+    }
+  });
 
   if (openBtn) openBtn.addEventListener("click", openModal);
   if (closeBtn) closeBtn.addEventListener("click", closeModal);

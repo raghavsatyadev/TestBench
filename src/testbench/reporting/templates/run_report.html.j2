@@ -265,14 +265,31 @@ pre.log-box {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgb(5 8 15 / 0.88);
+  background: rgb(5 8 15 / 0.9);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
 }
 .lightbox[hidden] { display: none; }
-.lightbox img { max-width: 100%; max-height: 92vh; border-radius: var(--radius-md); box-shadow: var(--shadow-modal); }
+.lightbox img { max-width: 100%; max-height: 90vh; border-radius: var(--radius-md); box-shadow: var(--shadow-modal); }
+.lightbox-close {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 101;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  background: rgb(18 24 36 / 0.78);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
 
 @media (max-width: 780px) {
   .media-grid { grid-template-columns: minmax(0, 1fr); }
@@ -484,8 +501,11 @@ pre.log-box {
   </section>
 </div>
 
-<div id="lightbox" class="lightbox" hidden onclick="this.hidden=true">
-  <img id="lightbox-img" src="" alt="Enlarged screenshot" />
+<div id="lightbox" class="lightbox" hidden onclick="closeLightbox()">
+  <button type="button" class="lightbox-close" aria-label="Close full-screen screenshot" onclick="event.stopPropagation(); closeLightbox()">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </button>
+  <img id="lightbox-img" src="" alt="Enlarged screenshot" onclick="event.stopPropagation()" />
 </div>
 
 <script>
@@ -496,12 +516,38 @@ function seekVid(id, sec) {
   v.play().catch(() => {});
   v.scrollIntoView({ behavior: "smooth", block: "center" });
 }
+let _lightboxPushed = false;
 function openLightbox(src) {
   const lb = document.getElementById("lightbox");
   document.getElementById("lightbox-img").src = src;
   lb.hidden = false;
+  document.body.style.overflow = "hidden";
+  if (!_lightboxPushed) {
+    try { history.pushState({ tbLightbox: true }, ""); _lightboxPushed = true; } catch (e) {}
+  }
 }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("lightbox").hidden = true; });
+function _hideLightboxDom() {
+  const lb = document.getElementById("lightbox");
+  lb.hidden = true;
+  document.body.style.overflow = "";
+}
+function closeLightbox() {
+  const lb = document.getElementById("lightbox");
+  if (lb.hidden) return;
+  _hideLightboxDom();
+  if (_lightboxPushed) {
+    _lightboxPushed = false;
+    try { history.back(); } catch (e) {}
+  }
+}
+window.addEventListener("popstate", () => {
+  const lb = document.getElementById("lightbox");
+  if (!lb.hidden) {
+    _lightboxPushed = false;
+    _hideLightboxDom();
+  }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
 
 (function () {
   let activeFilter = "all";
