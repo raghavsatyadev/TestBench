@@ -7,6 +7,7 @@ from pathlib import Path
 from testbench.controllers.mobly_android import SafeAndroidController
 from testbench.drivers.static_driver import run_static_command
 from testbench.models import BenchConfig, ProjectConfig
+from testbench.settings_store import resolve_project_dir
 
 
 VARIANT_TASKS = {
@@ -47,7 +48,7 @@ def build_android_apk(
     if not project.android:
         return False, None, f"{project.name} has no Android module configured."
     task_name, _ = VARIANT_TASKS.get(variant, (f"assemble{variant}", ""))
-    gradle_root = cfg.workspace_root / project.path / (project.gradle_dir or ".")
+    gradle_root = resolve_project_dir(cfg.workspace_root, project.path) / (project.gradle_dir or ".")
     gradlew = "./gradlew" if (gradle_root / "gradlew").exists() else "gradlew.bat"
     cmd = (
         f"{gradlew} {project.android.module}:{task_name} "

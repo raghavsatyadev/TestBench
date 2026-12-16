@@ -37,6 +37,15 @@ def gradle_build_lock(lock_file: Path, poll_sec: float = 1.0, max_wait_sec: floa
             pass
 
 
+def _resolve_shell_command(cmd: str) -> str:
+    """On Windows, route `bash ...` commands through Git Bash instead of WSL's System32 bash."""
+    if os.name == "nt" and cmd.lstrip().startswith("bash "):
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        if git_bash.exists():
+            return f'"{git_bash}" ' + cmd.lstrip()[5:]
+    return cmd
+
+
 def run_static_command(
     cmd: str,
     cwd: Path,
@@ -45,11 +54,12 @@ def run_static_command(
     timeout_sec: int = 300,
 ) -> tuple[bool, str, str]:
     """Run a shell/Gradle/Python verification command quietly and return (ok, stdout, error)."""
+    resolved_cmd = _resolve_shell_command(cmd)
 
     def _exec() -> tuple[bool, str, str]:
         try:
             proc = subprocess.run(
-                cmd,
+                resolved_cmd,
                 cwd=str(cwd),
                 shell=True,
                 capture_output=True,

@@ -1,0 +1,25 @@
+# Copy to config/project_paths.yaml (gitignored) or configure visually in the
+# TestBench Report Dashboard -> E2E Settings (started via `uv run tb setup`).
+# Paths may be relative to workspace_root OR full absolute paths.
+
+workspace_root: "${WORKSPACE_ROOT}"
+
+project_paths:
+  agent-workflow: "agent-workflow"
+  adb-menu: "adb-menu"
+  portfolio: "raghavsatyadev.github.io"
+  media-server-setup-kit: "media-server-setup-kit"
+  appkit: "AppKit"
+  androidworld: "AndroidWorld"
+  camerabutton: "CameraButton"
+  bys: "BulkYoutubeSearch"
+  scus: "SCUS/SimpleCricketUmpireScorer"
+  cashbackpicker: "CashbackPicker"
+  dashlink: "DashLink"
+  grammarfix: "GrammarFix"
+  openplayer: "OpenPlayer"
+  tvfreedom: "TVFreedom"
+  wardenplus: "WardenPlus"
+  jobfinder: "JobFinder"
+  phonebackup: "PhoneBackup"
+  deskdeck: "DeskDeck"

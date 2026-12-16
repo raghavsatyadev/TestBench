@@ -1,8 +1,0 @@
-- id: media_kit_01_validate_configs
-  name: "Static — Validate qBittorrent JSON & Python Search Plugins"
-  journey: static
-  driver: static_cmd
-  tier: smoke
-  target_surface: host
-  command: "python -c \"import json, py_compile; json.load(open('qbittorrent-export.json', encoding='utf-8-sig')); py_compile.compile('search-plugins/fitgirl_repacks.py', doraise=True); py_compile.compile('search-plugins/snowfl.py', doraise=True)\""
-  component_tags: ["media-server-setup-kit", "qbittorrent", "search-plugins"]

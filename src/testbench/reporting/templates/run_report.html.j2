@@ -1,292 +1,455 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>TestBench Report — {{ summary.run_date }} ({{ summary.run_id }})</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0e1219" />
+<title>TestBench — {{ summary.run_date }} / {{ summary.run_id }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;600&family=Google+Sans+Flex:opsz,wght,GRAD@10..96,400..800,-25..0&display=swap" rel="stylesheet" />
 <style>
-  :root { --bg:#0d1117; --card:#161b22; --panel:#1c2330; --border:#2b3545; --text:#e6edf3; --muted:#8b949e; --pass:#2ea043; --fail:#f85149; --warn:#d29922; --purple:#a371f7; --accent:#58a6ff; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
-  .wrap { max-width:1280px; margin:0 auto; padding:24px 20px 80px; }
-  a { color:var(--accent); text-decoration:none; }
-  .top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:20px; }
-  h1 { margin:0; font-size:1.55rem; }
-  .sub { color:var(--muted); font-size:0.9rem; }
-  .kpis { display:grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap:12px; margin-bottom:20px; }
-  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
-  .kpi .num { font-size:1.75rem; font-weight:800; line-height:1.1; }
-  .kpi .lbl { font-size:0.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; margin-top:4px; }
-  .c-pass { color:#3fb950; } .c-fail { color:#ff7b72; } .c-fg { color:#d2a8ff; } .c-flaky { color:#e3b341; } .c-skip { color:var(--muted); }
-  .spotlight { background: rgba(248,81,73,.08); border:1px solid rgba(248,81,73,.35); border-radius:12px; padding:18px; margin-bottom:24px; }
-  .spotlight h2 { margin:0 0 12px; font-size:1.1rem; color:#ff7b72; }
-  .diag-card { background:var(--card); border:1px solid var(--border); border-left:4px solid var(--fail); border-radius:10px; padding:14px 16px; margin-bottom:12px; }
-  .diag-card.fg { border-left-color:var(--purple); }
-  .diag-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:10px; margin-top:8px; font-size:0.9rem; }
-  .diag-box { background:var(--panel); padding:10px 12px; border-radius:8px; }
-  .diag-box strong { display:block; font-size:0.75rem; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
-  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; background:var(--card); padding:10px; border-radius:10px; border:1px solid var(--border); }
-  select, input[type=search] { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 10px; font-size:0.9rem; min-height:40px; }
-  .flow-card { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:14px; overflow:hidden; }
-  .flow-head { padding:14px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; cursor:pointer; min-height:48px; }
-  .flow-head:hover { background:rgba(88,166,255,.05); }
-  .badge { font-size:0.75rem; font-weight:700; padding:3px 9px; border-radius:999px; display:inline-block; }
-  .b-PASS { background:rgba(46,160,67,.2); color:#3fb950; }
-  .b-FAIL, .b-ERROR { background:rgba(248,81,73,.2); color:#ff7b72; }
-  .b-FALSE_GREEN { background:rgba(163,113,247,.25); color:#d2a8ff; }
-  .b-FLAKY { background:rgba(210,153,34,.22); color:#e3b341; }
-  .b-SKIPPED { background:rgba(139,148,158,.18); color:var(--muted); }
-  .b-diff-NEW_FAIL { background:#f85149; color:#fff; }
-  .b-diff-FIXED { background:#2ea043; color:#fff; }
-  .b-diff-PERSISTENT_FAIL { background:#9e6a03; color:#fff; }
-  .chip { font-size:0.75rem; padding:3px 8px; border-radius:6px; background:var(--panel); color:var(--muted); border:1px solid var(--border); max-width:100%; overflow-wrap:anywhere; }
-  .flow-body { display:none; padding:14px; border-top:1px solid var(--border); background:#11161f; }
-  .flow-card.open .flow-body { display:block; }
-  .media-grid { display:grid; grid-template-columns: minmax(260px, 420px) 1fr; gap:14px; margin:12px 0; }
-  @media (max-width: 860px) { .media-grid { grid-template-columns: 1fr; } }
-  @media (max-width: 600px) {
-    .wrap { padding: 14px 10px 56px; }
-    h1 { font-size: 1.25rem; }
-    .kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .kpi { padding: 10px 12px; }
-    .kpi .num { font-size: 1.4rem; }
-    .controls select, .controls input[type=search] { width: 100%; flex: 1 1 100%; }
-    .diag-grid { grid-template-columns: 1fr; }
-    .shots img { height: 150px; }
-    video { max-height: 360px; }
-  }
-  video { width:100%; max-height:420px; border-radius:10px; background:#000; border:1px solid var(--border); }
-  .contact-sheet { width:100%; border-radius:10px; border:1px solid var(--border); }
-  .shots { display:flex; gap:10px; overflow-x:auto; padding:8px 0; }
-  .shots img { height:180px; border-radius:8px; border:1px solid var(--border); cursor:pointer; }
-  pre.logs { background:#090c10; border:1px solid var(--border); border-radius:8px; padding:12px; max-height:320px; overflow:auto; font-size:0.78rem; color:#c9d1d9; white-space:pre-wrap; word-break:break-word; }
-  .audit-box { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
-  .devices-strip { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+{% include "design_system.css.j2" %}
+
+.filter-bar {
+  position: sticky;
+  top: 10px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  background: var(--md-surface-low);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+.filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.f-chip {
+  padding: 7px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.f-chip.active {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-color: transparent;
+}
+.search-box {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 13px;
+  width: 240px;
+  max-width: 100%;
+}
+.search-box:focus { outline: 2px solid var(--md-primary); border-color: transparent; }
+
+.flow-list { display: flex; flex-direction: column; gap: 16px; }
+.flow-card { padding: 18px 20px; }
+.flow-card.is-fail { border-left: 4px solid var(--st-fail-accent); }
+.flow-card.is-fg { border-left: 4px solid var(--st-warn-accent); }
+.flow-card.is-pass { border-left: 4px solid var(--st-pass-accent); }
+
+.flow-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.flow-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.flow-sub { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--md-on-surface-variant); }
+
+/* Concise Layman Callout */
+.layman-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+.layman-box.warn-tint { background: color-mix(in srgb, var(--st-warn-bg) 35%, var(--md-surface-container)); }
+.layman-box.fail-tint { background: color-mix(in srgb, var(--st-fail-bg) 35%, var(--md-surface-container)); }
+.layman-item { min-width: 0; }
+.layman-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--md-on-surface-variant); }
+.layman-v { font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
+
+/* Video Proof Banner */
+.video-proof-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--md-surface-container);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+/* Media Stage */
+.media-grid {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.media-grid.single { grid-template-columns: minmax(0, 1fr); }
+.video-stage {
+  background: #070a10;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--md-outline-variant);
+}
+.video-stage video {
+  width: 100%;
+  max-height: 440px;
+  display: block;
+  object-fit: contain;
+  background: #070a10;
+}
+.ts-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px;
+  background: var(--md-surface-container);
+  border-top: 1px solid var(--md-outline-variant);
+}
+.ts-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-low);
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+}
+.ts-btn:hover { border-color: var(--md-primary); }
+
+.shot-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+.shot-thumb {
+  display: block;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container);
+  cursor: zoom-in;
+}
+.shot-thumb img { width: 100%; height: 148px; object-fit: cover; display: block; }
+.shot-cap { font-size: 11px; padding: 4px 6px; color: var(--md-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Collapsible Engineering Details */
+details.eng-drawer {
+  margin-top: 14px;
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--radius-md);
+  background: var(--md-surface-container);
+  overflow: hidden;
+}
+details.eng-drawer summary {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+details.eng-drawer summary::-webkit-details-marker { display: none; }
+.eng-body {
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--md-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.metric-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; }
+pre.log-box {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--md-surface);
+  border: 1px solid var(--md-outline-variant);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-height: 280px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Lightbox */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgb(5 8 15 / 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.lightbox[hidden] { display: none; }
+.lightbox img { max-width: 100%; max-height: 92vh; border-radius: var(--radius-md); box-shadow: var(--shadow-modal); }
+
+@media (max-width: 780px) {
+  .media-grid { grid-template-columns: minmax(0, 1fr); }
+  .layman-box { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .filter-bar { position: static; padding: 10px; }
+  .search-box { width: 100%; }
+  .flow-card { padding: 14px; }
+}
 </style>
+<script>{% include "theme_reveal.js.j2" %}</script>
 </head>
 <body>
-<div class="wrap">
-  <div class="top">
-    <div>
-      <a href="{{ index_href }}">← All Dates Dashboard</a>
-      <h1>Run {{ summary.run_id }} — {{ summary.run_date }}</h1>
-      <div class="sub">Tier: <strong>{{ summary.tier }}</strong> • Duration: <strong>{{ summary.duration_sec }}s</strong> • Total Flows: <strong>{{ summary.results|length }}</strong></div>
-    </div>
-  </div>
-
-  <div class="kpis">
-    <div class="kpi"><div class="num c-pass">{{ counts.PASS }}</div><div class="lbl">Passed</div></div>
-    <div class="kpi"><div class="num c-fail">{{ counts.FAIL + counts.ERROR }}</div><div class="lbl">Failed</div></div>
-    <div class="kpi"><div class="num c-fg">{{ counts.FALSE_GREEN }}</div><div class="lbl">False-Green Caught</div></div>
-    <div class="kpi"><div class="num c-flaky">{{ counts.FLAKY }}</div><div class="lbl">Flaky (Retry Pass)</div></div>
-    <div class="kpi"><div class="num c-skip">{{ counts.SKIPPED }}</div><div class="lbl">Skipped</div></div>
-  </div>
-
-  {% if summary.devices_seen %}
-  <div class="devices-strip">
-    {% for d in summary.devices_seen %}
-      <span class="chip">📱 {{ d.display_name }} ({{ d.serial }}) — {{ 'Locked' if d.locked else 'Ready' }}</span>
-    {% endfor %}
-  </div>
-  {% endif %}
-
-  {% if failures %}
-  <section class="spotlight">
-    <h2>What Failed ({{ failures|length }}) — Plain Summary</h2>
-    {% for row in failures %}
-    {% set r = row.data %}
-    <div class="diag-card {{ 'fg' if r.final_verdict.value == 'FALSE_GREEN' else '' }}">
-      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
-        <div>
-          <span class="badge b-{{ r.final_verdict.value }}">{{ 'Visual Mismatch' if r.final_verdict.value == 'FALSE_GREEN' else r.final_verdict.value }}</span>
-          <strong>{{ r.project_name }}</strong> — {{ r.flow_name }} <span class="chip">{{ r.device_name }}</span>
-          {% if r.diff_vs_prev in ('NEW_FAIL', 'PERSISTENT_FAIL') %}
-            <span class="badge b-diff-{{ r.diff_vs_prev }}">{{ r.diff_vs_prev }}</span>
-          {% endif %}
-        </div>
-        <a href="#flow-{{ loop.index }}" onclick="openFlow('flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}')">Watch video &amp; details ↓</a>
+<div class="page-shell">
+  <header class="top-bar">
+    <div class="brand">
+      <a class="btn" href="{{ index_href }}" style="min-height:36px;padding:0 12px;">&larr; <span class="btn-label-hide-sm">All Dates</span></a>
+      <div style="min-width:0;">
+        <div class="brand-title">{{ summary.run_date }} &middot; {{ summary.run_id }}</div>
+        <span class="brand-sub">{{ summary.tier }} suite &middot; {{ summary.duration_sec }}s</span>
       </div>
-      {% if r.diagnosis %}
-      <p style="margin:8px 0 4px;font-size:0.95rem;"><strong>Why:</strong> {{ r.diagnosis.why_in_layman_terms }}</p>
-      <p style="margin:0;font-size:0.88rem;color:var(--muted);"><strong>Next step:</strong> {{ r.diagnosis.suggested_fix }} · <em>{{ r.diagnosis.suspected_component }}</em></p>
-      {% else %}
-      <p style="margin:8px 0 0;font-size:0.9rem;">{{ r.error_message }}</p>
-      {% endif %}
     </div>
-    {% endfor %}
+    <div class="top-actions">
+      <button type="button" class="btn-icon" data-theme-toggle aria-label="Switch theme"></button>
+    </div>
+  </header>
+
+  {% set pass_tot = counts.PASS + counts.FLAKY %}
+  {% set fail_tot = counts.FAIL + counts.ERROR %}
+  {% set fg_tot = counts.FALSE_GREEN %}
+  <section class="kpi-grid">
+    <div class="kpi-tile pass"><div class="kpi-label">Verified Pass</div><div class="kpi-val num">{{ pass_tot }}</div></div>
+    <div class="kpi-tile fail"><div class="kpi-label">Failed</div><div class="kpi-val num">{{ fail_tot }}</div></div>
+    <div class="kpi-tile warn"><div class="kpi-label">False Green Caught</div><div class="kpi-val num">{{ fg_tot }}</div></div>
+    <div class="kpi-tile info"><div class="kpi-label">Total Journeys</div><div class="kpi-val num">{{ rows | length }}</div></div>
   </section>
-  {% endif %}
 
-  <div class="controls">
-    <select id="fVerdict" onchange="filterFlows()">
-      <option value="">All Verdicts</option>
-      <option value="FAIL">FAIL</option>
-      <option value="FALSE_GREEN">FALSE_GREEN</option>
-      <option value="PASS">PASS</option>
-      <option value="FLAKY">FLAKY</option>
-      <option value="SKIPPED">SKIPPED</option>
-    </select>
-    <select id="fProject" onchange="filterFlows()">
-      <option value="">All Projects</option>
-      {% for p in projects %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
-    </select>
-    <select id="fJourney" onchange="filterFlows()">
-      <option value="">All Journeys</option>
-      {% for j in journeys %}<option value="{{ j }}">{{ j }}</option>{% endfor %}
-    </select>
-    <select id="fDevice" onchange="filterFlows()">
-      <option value="">All Devices</option>
-      {% for d in devices %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
-    </select>
-    <input id="fSearch" type="search" placeholder="Search flow, error, log..." oninput="filterFlows()" style="flex:1;min-width:180px;" />
-  </div>
+  <section class="filter-bar">
+    <div class="filter-pills">
+      <button type="button" class="f-chip active" data-filter="all">All ({{ rows | length }})</button>
+      <button type="button" class="f-chip" data-filter="attention">Needs Attention ({{ fail_tot + fg_tot }})</button>
+      <button type="button" class="f-chip" data-filter="pass">Verified ({{ pass_tot }})</button>
+    </div>
+    <input id="flow-search" class="search-box" type="search" placeholder="Search app, journey, device..." />
+  </section>
 
-  <div id="flowList">
+  <section class="flow-list" id="flow-list">
     {% for row in rows %}
-    {% set flow_idx = loop.index0 %}
     {% set r = row.data %}
-    <article class="flow-card {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN','ERROR') else '' }}"
-             id="flow-card-{{ r.project_id }}-{{ r.flow_id }}-{{ loop.index0 }}"
-             data-verdict="{{ r.final_verdict.value }}"
-             data-project="{{ r.project_name }}"
-             data-journey="{{ r.journey }}"
-             data-device="{{ r.device_name }}"
-             data-search="{{ (r.project_name ~ ' ' ~ r.flow_name ~ ' ' ~ r.journey ~ ' ' ~ r.device_name ~ ' ' ~ r.error_message)|lower }}">
-      <div class="flow-head" onclick="this.parentElement.classList.toggle('open')">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="badge b-{{ r.final_verdict.value }}">{{ r.final_verdict.value }}</span>
-          <strong>{{ r.project_name }}</strong>
-          <span>/ {{ r.flow_name }}</span>
-          <span class="chip">{{ r.journey }}</span>
-          <span class="chip">{{ r.driver }}</span>
-          <span class="chip">📱 {{ r.device_name }}</span>
-          {% if r.diff_vs_prev in ('NEW_FAIL','FIXED','PERSISTENT_FAIL') %}
-            <span class="badge b-diff-{{ r.diff_vs_prev }}">{{ r.diff_vs_prev }}</span>
-          {% endif %}
+    {% set flow_idx = loop.index0 %}
+    {% set v = r.final_verdict.value %}
+    {% set is_fg = (v == 'FALSE_GREEN') %}
+    {% set is_fail = (v in ('FAIL', 'ERROR')) %}
+    {% set is_pass = (v in ('PASS', 'FLAKY')) %}
+    <article class="card flow-card {% if is_fg %}is-fg{% elif is_fail %}is-fail{% elif is_pass %}is-pass{% endif %}"
+             data-verdict="{% if is_fg or is_fail %}attention{% else %}pass{% endif %}"
+             data-search="{{ (r.project_name ~ ' ' ~ r.flow_name ~ ' ' ~ r.journey ~ ' ' ~ r.device_name ~ ' ' ~ v) | lower }}">
+      <div class="flow-head">
+        <div style="min-width:0;flex:1 1 240px;">
+          <h3 class="flow-title">{{ r.project_name }} &mdash; {{ r.flow_name }}</h3>
+          <div class="flow-sub num">
+            <span class="pill pill-neutral">{{ r.journey }}</span>
+            <span class="pill pill-info">{{ r.device_name }}</span>
+            <span>{{ r.duration_sec }}s</span>
+            {% if r.diff_vs_prev and r.diff_vs_prev not in ('UNCHANGED', 'NEW') %}
+            <span class="pill {% if r.diff_vs_prev == 'FIXED' %}pill-pass{% else %}pill-fail{% endif %}">{{ r.diff_vs_prev }}</span>
+            {% endif %}
+          </div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="chip">Video Audit: <strong>{{ r.video_audit.verdict.value }}</strong></span>
-          {% if r.visual_diff.status in ('MATCH', 'REGRESSION', 'BASELINE_CREATED') %}
-            <span class="chip" style="{{ 'border-color:#f85149;color:#ff7b72;' if r.visual_diff.status == 'REGRESSION' else '' }}">Visual Diff: {{ r.visual_diff.status }} ({{ r.visual_diff.diff_pct }}%)</span>
-          {% endif %}
-          <span class="chip">{{ r.duration_sec }}s</span>
-          {% if r.metrics.launch_ms %}<span class="chip">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
-          {% if r.metrics.mem_pss_mb %}<span class="chip">Mem: {{ r.metrics.mem_pss_mb }}MB</span>{% endif %}
-          {% if r.metrics.jank_pct is defined %}<span class="chip">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
-        </div>
+        <span class="pill {% if is_fg %}pill-warn{% elif is_fail %}pill-fail{% elif is_pass %}pill-pass{% else %}pill-neutral{% endif %}">
+          {% if is_fg %}FALSE GREEN (Video Caught){% elif is_pass %}VERIFIED PASS{% else %}{{ v }}{% endif %}
+        </span>
       </div>
 
-      <div class="flow-body">
-        {% if r.diagnosis %}
-        <div class="diag-grid" style="margin-bottom:12px;">
-          <div class="diag-box"><strong>What happened</strong>{{ r.diagnosis.what_happened }}</div>
-          <div class="diag-box"><strong>Why it failed</strong>{{ r.diagnosis.why_in_layman_terms }}</div>
-          <div class="diag-box"><strong>Fix ({{ r.diagnosis.suspected_component }})</strong>{{ r.diagnosis.suggested_fix }}</div>
+      {% if r.diagnosis %}
+      <div class="layman-box {% if is_fg %}warn-tint{% elif is_fail %}fail-tint{% endif %}">
+        <div class="layman-item">
+          <div class="layman-k">What we tried</div>
+          <div class="layman-v">{{ r.diagnosis.what_user_tried }}</div>
         </div>
-        {% endif %}
+        <div class="layman-item">
+          <div class="layman-k">What went wrong</div>
+          <div class="layman-v">{{ r.diagnosis.what_happened }}</div>
+        </div>
+        <div class="layman-item">
+          <div class="layman-k">Why (in plain English)</div>
+          <div class="layman-v">{{ r.diagnosis.why_in_layman_terms }}</div>
+        </div>
+        <div class="layman-item">
+          <div class="layman-k">Next step</div>
+          <div class="layman-v">{{ r.diagnosis.suggested_fix }}</div>
+        </div>
+      </div>
+      {% endif %}
 
-        <div class="audit-box">
-          <strong>Video Check: {{ r.video_audit.verdict.value }}</strong>
-          <span class="sub" style="margin-left:8px;">{{ r.video_audit.summary }}</span>
-          {% if r.video_audit.findings %}
-          <ul style="margin:6px 0 0;padding-left:18px;font-size:0.86rem;">
-            {% for f in r.video_audit.findings %}
-              <li>
-                {% if f.timestamp_sec is not none %}
-                  <button type="button" onclick="seekVideo('vid-{{ flow_idx }}', {{ f.timestamp_sec }})" style="background:#1f2937;color:#58a6ff;border:1px solid #2b3545;border-radius:6px;padding:1px 6px;cursor:pointer;font-size:0.78rem;">▶ {{ '%.1f'|format(f.timestamp_sec) }}s</button>
-                {% endif %}
-                {{ f.observation }}
-              </li>
+      {% if r.video_audit and r.video_audit.verdict.value != 'SKIPPED' %}
+      <div class="video-proof-bar">
+        <div style="min-width:0;">
+          <strong>Independent Video Check:</strong>
+          <span>{{ r.video_audit.summary }}</span>
+        </div>
+        <span class="pill {% if r.video_audit.verdict.value == 'VERIFIED' %}pill-pass{% else %}pill-warn{% endif %}">
+          {{ r.video_audit.verdict.value }}{% if r.video_audit.escalated_cloud %} &middot; Cloud 2nd Opinion{% endif %}
+        </span>
+      </div>
+      {% endif %}
+
+      {% if row.video_href or row.screenshot_hrefs or row.visual_diff_href %}
+      <div class="media-grid {% if not row.video_href or not (row.screenshot_hrefs or row.visual_diff_href) %}single{% endif %}">
+        {% if row.video_href %}
+        <div class="video-stage">
+          <video id="vid-{{ flow_idx }}" controls playsinline preload="metadata" src="{{ row.video_href }}"></video>
+          {% if r.video_audit and r.video_audit.findings %}
+          <div class="ts-strip">
+            {% for fnd in r.video_audit.findings %}
+            {% if fnd.timestamp_sec is not none %}
+            <button type="button" class="ts-btn" onclick="seekVid('vid-{{ flow_idx }}', {{ fnd.timestamp_sec }})">
+              <span class="num">&#9654; {{ '%.1f' | format(fnd.timestamp_sec) }}s</span>
+              <span>{{ fnd.observation }}</span>
+            </button>
+            {% endif %}
             {% endfor %}
-          </ul>
+          </div>
           {% endif %}
         </div>
-
-        {% if row.video_href or row.contact_sheet_href %}
-        <div class="media-grid">
-          <div>
-            {% if row.video_href %}
-              <div class="sub" style="margin-bottom:4px;">Recorded Test Video</div>
-              <video id="vid-{{ flow_idx }}" controls preload="metadata" playsinline src="{{ row.video_href }}"></video>
-            {% endif %}
-          </div>
-          <div>
-            {% if row.contact_sheet_href %}
-              <div class="sub" style="margin-bottom:4px;">Key Frames</div>
-              <a href="{{ row.contact_sheet_href }}" target="_blank"><img class="contact-sheet" src="{{ row.contact_sheet_href }}" alt="Key frames" /></a>
-            {% endif %}
-          </div>
-        </div>
         {% endif %}
 
-        {% if row.screenshot_hrefs %}
-        <div class="sub" style="margin-top:8px;">Screenshots ({{ row.screenshot_hrefs|length }})</div>
-        <div class="shots">
-          {% for s in row.screenshot_hrefs %}
-            <a href="{{ s }}" target="_blank"><img src="{{ s }}" alt="Step screenshot" loading="lazy" /></a>
-          {% endfor %}
-        </div>
-        {% endif %}
-
-        <details {{ 'open' if r.final_verdict.value in ('FAIL','FALSE_GREEN','ERROR') else '' }} style="margin-top:12px;">
-          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;">
-            Engineering Details (Driver: {{ r.driver }} · Logs: {{ r.component_log_lines }} lines, {{ r.error_log_count }} errors){% if row.log_href %} — <a href="{{ row.log_href }}" target="_blank">raw log</a>{% endif %}
-          </summary>
-          <div style="margin-top:10px;">
-            <div class="devices-strip">
-              <span class="chip">Runner: {{ r.runner_verdict.value }}</span>
-              <span class="chip">Video Auditor: {{ r.video_audit.model_used or 'n/a' }}{% if r.video_audit.escalated_cloud %} (cloud){% endif %}</span>
-              <span class="chip">Attempts: {{ r.attempts }}</span>
-              {% if r.metrics.app_id %}<span class="chip">App ID: {{ r.metrics.app_id }}</span>{% endif %}
-              {% if r.metrics.launch_ms %}<span class="chip">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
-              {% if r.metrics.mem_pss_mb %}<span class="chip">Memory: {{ r.metrics.mem_pss_mb }}MB</span>{% endif %}
-              {% if r.metrics.jank_pct is defined %}<span class="chip">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
-              {% if r.metrics.frame_p95_ms %}<span class="chip">p95 frame: {{ r.metrics.frame_p95_ms }}ms</span>{% endif %}
+        {% if row.screenshot_hrefs or row.visual_diff_href %}
+        <div style="min-width:0;">
+          <div class="shot-strip">
+            {% for sh in row.screenshot_hrefs %}
+            <div class="shot-thumb" onclick="openLightbox('{{ sh }}')">
+              <img loading="lazy" src="{{ sh }}" alt="Step screenshot {{ loop.index }}" />
+              <div class="shot-cap">Step {{ loop.index }}</div>
             </div>
+            {% endfor %}
             {% if row.visual_diff_href %}
-            <div class="audit-box">
-              <strong>Visual Baseline Diff ({{ r.visual_diff.status }} — {{ r.visual_diff.diff_pct }}% changed, limit {{ r.visual_diff.threshold_pct }}%)</strong>
-              <div style="margin-top:8px;"><a href="{{ row.visual_diff_href }}" target="_blank"><img class="contact-sheet" src="{{ row.visual_diff_href }}" alt="Baseline | Current | Diff" /></a></div>
+            <div class="shot-thumb" onclick="openLightbox('{{ row.visual_diff_href }}')">
+              <img loading="lazy" src="{{ row.visual_diff_href }}" alt="Visual baseline diff" />
+              <div class="shot-cap">Diff ({{ r.visual_diff.diff_pct }}%)</div>
             </div>
             {% endif %}
-            {% if r.error_message %}
-            <pre class="logs" style="border-color:rgba(248,81,73,.4);margin-bottom:8px;">{{ r.error_message }}</pre>
-            {% endif %}
-            {% if row.log_preview %}
-            <pre class="logs">{{ row.log_preview }}</pre>
-            {% endif %}
           </div>
-        </details>
+        </div>
+        {% endif %}
       </div>
+      {% endif %}
+
+      <details class="eng-drawer">
+        <summary>
+          <span>Engineering Details &amp; Component Logs ({{ r.component_log_lines }} lines)</span>
+          <span class="muted">Expand &darr;</span>
+        </summary>
+        <div class="eng-body">
+          <div class="metric-chips num">
+            <span class="pill pill-neutral">Driver: {{ r.driver }}</span>
+            <span class="pill pill-neutral">Runner: {{ r.runner_verdict.value }}</span>
+            {% if r.metrics.launch_ms %}<span class="pill pill-info">Launch: {{ r.metrics.launch_ms }}ms</span>{% endif %}
+            {% if r.metrics.jank_pct is defined %}<span class="pill pill-info">Jank: {{ r.metrics.jank_pct }}%</span>{% endif %}
+            {% if r.metrics.p95_frame_ms is defined %}<span class="pill pill-info">p95 Frame: {{ r.metrics.p95_frame_ms }}ms</span>{% endif %}
+            {% if r.metrics.pss_mb is defined %}<span class="pill pill-info">RAM: {{ r.metrics.pss_mb }} MB</span>{% endif %}
+            {% if r.visual_diff and r.visual_diff.status != 'SKIPPED' %}
+            <span class="pill pill-neutral">Baseline: {{ r.visual_diff.status }} ({{ r.visual_diff.diff_pct }}%)</span>
+            {% endif %}
+            {% if row.log_href %}<a class="btn" style="min-height:28px;padding:0 10px;font-size:12px;" href="{{ row.log_href }}">Download Full Log</a>{% endif %}
+          </div>
+          {% if r.error_message %}
+          <div>
+            <div class="layman-k" style="margin-bottom:4px;">Error Summary</div>
+            <pre class="log-box">{{ r.error_message }}</pre>
+          </div>
+          {% endif %}
+          {% if row.log_preview %}
+          <div>
+            <div class="layman-k" style="margin-bottom:4px;">Targeted Component Log Tail</div>
+            <pre class="log-box">{{ row.log_preview }}</pre>
+          </div>
+          {% endif %}
+        </div>
+      </details>
     </article>
     {% endfor %}
-  </div>
+  </section>
+</div>
+
+<div id="lightbox" class="lightbox" hidden onclick="this.hidden=true">
+  <img id="lightbox-img" src="" alt="Enlarged screenshot" />
 </div>
 
 <script>
-function seekVideo(videoId, seconds) {
-  const v = document.getElementById(videoId);
-  if (v) { v.currentTime = Math.max(0, seconds); v.play(); v.scrollIntoView({behavior:'smooth', block:'center'}); }
+function seekVid(id, sec) {
+  const v = document.getElementById(id);
+  if (!v) return;
+  v.currentTime = Math.max(0, Number(sec) || 0);
+  v.play().catch(() => {});
+  v.scrollIntoView({ behavior: "smooth", block: "center" });
 }
-function openFlow(id) {
-  const el = document.getElementById(id);
-  if (el) { el.classList.add('open'); el.scrollIntoView({behavior:'smooth', block:'start'}); }
+function openLightbox(src) {
+  const lb = document.getElementById("lightbox");
+  document.getElementById("lightbox-img").src = src;
+  lb.hidden = false;
 }
-function filterFlows() {
-  const v = document.getElementById('fVerdict').value;
-  const p = document.getElementById('fProject').value;
-  const j = document.getElementById('fJourney').value;
-  const d = document.getElementById('fDevice').value;
-  const q = document.getElementById('fSearch').value.toLowerCase().trim();
-  document.querySelectorAll('#flowList .flow-card').forEach(card => {
-    const ok = (!v || card.dataset.verdict === v)
-      && (!p || card.dataset.project === p)
-      && (!j || card.dataset.journey === j)
-      && (!d || card.dataset.device === d)
-      && (!q || card.dataset.search.includes(q));
-    card.style.display = ok ? '' : 'none';
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("lightbox").hidden = true; });
+
+(function () {
+  let activeFilter = "all";
+  const searchEl = document.getElementById("flow-search");
+  const cards = Array.from(document.querySelectorAll(".flow-card"));
+  const apply = () => {
+    const q = (searchEl.value || "").trim().toLowerCase();
+    cards.forEach((c) => {
+      const matchFilter = activeFilter === "all" || c.dataset.verdict === activeFilter;
+      const matchSearch = !q || (c.dataset.search || "").includes(q);
+      c.hidden = !(matchFilter && matchSearch);
+    });
+  };
+  document.querySelectorAll(".f-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeFilter = btn.dataset.filter;
+      document.querySelectorAll(".f-chip").forEach((b) => b.classList.toggle("active", b === btn));
+      apply();
+    });
   });
-}
+  searchEl.addEventListener("input", apply);
+})();
 </script>
 </body>
 </html>

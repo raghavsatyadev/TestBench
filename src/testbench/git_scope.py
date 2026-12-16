@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from testbench.models import BenchConfig, Verdict
+from testbench.settings_store import resolve_project_dir
 
 
 def last_green_timestamp(reports_root: Path) -> datetime | None:
@@ -61,7 +62,7 @@ def detect_changed_projects(cfg: BenchConfig, reports_root: Path) -> dict[str, s
     since = last_green_timestamp(reports_root)
     changed: dict[str, str] = {}
     for pid, proj in cfg.projects.items():
-        pdir = cfg.workspace_root / proj.path
+        pdir = resolve_project_dir(cfg.workspace_root, proj.path)
         if not pdir.exists():
             continue
         is_changed, reason = project_has_changes(pdir, since)

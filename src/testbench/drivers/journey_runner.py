@@ -20,6 +20,7 @@ from testbench.controllers.web_playwright import run_web_flow
 from testbench.drivers.android_steps import run_androidworld_steps
 from testbench.drivers.maestro_driver import run_maestro_flow
 from testbench.drivers.static_driver import run_static_command
+from testbench.settings_store import resolve_project_dir
 from testbench.models import (
     BenchConfig,
     DiscoveredDevice,
@@ -121,7 +122,7 @@ class JourneyRunner:
         artifacts_dir: Path,
         started: datetime,
     ) -> FlowRunResult:
-        proj_dir = self.cfg.workspace_root / project.path
+        proj_dir = resolve_project_dir(self.cfg.workspace_root, project.path)
         cwd = proj_dir / project.gradle_dir if (project.gradle_dir and "gradlew" in (flow.command or "")) else proj_dir
         needs_lock = "gradlew" in (flow.command or "")
         ok, stdout, err = run_static_command(
@@ -189,7 +190,7 @@ class JourneyRunner:
         mobile = "mobile" in flow.id.lower() or "pwa" in flow.id.lower()
         out = run_web_flow(
             web=project.web,
-            project_root=self.cfg.workspace_root / project.path,
+            project_root=resolve_project_dir(self.cfg.workspace_root, project.path),
             steps=flow.steps,
             artifacts_dir=artifacts_dir,
             mobile_viewport=mobile,
@@ -477,7 +478,7 @@ class JourneyRunner:
         p = Path(raw_path)
         if p.is_absolute():
             return p
-        in_repo = self.cfg.workspace_root / project.path / raw_path
+        in_repo = resolve_project_dir(self.cfg.workspace_root, project.path) / raw_path
         if in_repo.exists():
             return in_repo
         return self.cfg.root_dir / raw_path

@@ -89,7 +89,7 @@ class ProjectConfig(BaseModel):
     web: WebConfig | None = None
     static_commands: list[StaticCommand] = Field(default_factory=list)
     component_tags: list[str] = Field(default_factory=list)
-    flows_dir: str
+    flows_dir: str = ".testbench"
 
 
 class DevicePolicy(BaseModel):
@@ -158,6 +158,7 @@ class FlowSpec(BaseModel):
     timeout_sec: int = 180
     privacy_blur: bool = False
     visual_diff_threshold_pct: float = 8.0
+    source_file: str = ""
 
 
 class VideoFinding(BaseModel):

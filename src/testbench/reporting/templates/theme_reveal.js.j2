@@ -1,0 +1,100 @@
+(function () {
+  const root = document.documentElement;
+  const STORAGE_KEY = "tb_theme";
+  let saved = null;
+  try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) {}
+  root.dataset.theme = saved === "light" ? "light" : "dark";
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const buildIcon = (parts) => {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    Object.entries({
+      width: "20", height: "20", viewBox: "0 0 24 24", fill: "none",
+      stroke: "currentColor", "stroke-width": "2",
+      "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"
+    }).forEach(([k, v]) => svg.setAttribute(k, v));
+    parts.forEach(([tag, attrs]) => {
+      const el = document.createElementNS(SVG_NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      svg.appendChild(el);
+    });
+    return svg;
+  };
+  const sunIcon = () => buildIcon([
+    ["circle", { cx: "12", cy: "12", r: "4" }],
+    ["path", { d: "M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" }]
+  ]);
+  const moonIcon = () => buildIcon([
+    ["path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }]
+  ]);
+
+  const syncButtons = () => {
+    const dark = root.dataset.theme !== "light";
+    document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+      btn.replaceChildren(dark ? sunIcon() : moonIcon());
+      btn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+      btn.title = dark ? "Switch to light theme" : "Switch to dark theme";
+    });
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", dark ? "#0e1219" : "#f5f7fc");
+  };
+
+  // 1000ms soft-edged (36px feather) 3-leg circular theme reveal from the tapped button
+  const REVEAL_MS = 1000;
+  const FEATHER = 36;
+  const revealEase = (n = 96) => {
+    const out = (u) => Math.sin((u * Math.PI) / 2);
+    const io = (u) => (1 - Math.cos(u * Math.PI)) / 2;
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const p = i / n;
+      const v = p < 0.30 ? 0.10 * out(p / 0.30)
+        : p < 0.55 ? 0.10 - 0.02 * io((p - 0.30) / 0.25)
+        : 0.08 + 0.92 * io((p - 0.55) / 0.45);
+      pts.push((i === n ? 1 : v).toFixed(4));
+    }
+    return `linear(${pts.join(",")})`;
+  };
+
+  let activeVt = null;
+  const toggleTheme = (btn) => {
+    const next = root.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => {
+      root.dataset.theme = next;
+      try { localStorage.setItem(STORAGE_KEY, next); } catch (e) {}
+      syncButtons();
+    };
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!document.startViewTransition || reduced) {
+      apply();
+      return;
+    }
+    if (activeVt) {
+      try { activeVt.skipTransition(); } catch (e) {}
+      activeVt = null;
+    }
+    const rect = btn.getBoundingClientRect();
+    const cx = Math.round(rect.left + rect.width / 2);
+    const cy = Math.round(rect.top + rect.height / 2);
+    const vw = Math.max(window.innerWidth, root.clientWidth);
+    const vh = Math.max(window.innerHeight, root.clientHeight);
+    const end = Math.ceil(Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy))) + FEATHER;
+    let st = document.getElementById("tb-vt-style");
+    if (!st) {
+      st = document.createElement("style");
+      st.id = "tb-vt-style";
+      document.head.appendChild(st);
+    }
+    const grad = `radial-gradient(circle at ${cx}px ${cy}px,#000 calc(var(--vt-r) - ${FEATHER}px),transparent var(--vt-r))`;
+    st.textContent = `@keyframes tb-reveal{from{--vt-r:0px}to{--vt-r:${end}px}}::view-transition-new(root){--vt-r:0px;-webkit-mask-image:${grad};mask-image:${grad};animation:tb-reveal ${REVEAL_MS}ms ${revealEase()} both}`;
+    activeVt = document.startViewTransition(apply);
+    activeVt.finished.finally(() => { activeVt = null; });
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    syncButtons();
+    document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => toggleTheme(btn));
+    });
+  });
+})();

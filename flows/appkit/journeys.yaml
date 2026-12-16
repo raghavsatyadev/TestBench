@@ -1,8 +1,0 @@
-- id: appkit_01_core_jvm_tests
-  name: "Static — AppKit Core KMP Module Tests"
-  journey: static
-  driver: static_cmd
-  tier: nightly
-  target_surface: host
-  command: "./gradlew :diagnostics-core:jvmTest :backup-crypto:jvmTest :core-utils:jvmTest --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
-  component_tags: ["AppKit", "Diagnostics", "BackupCrypto"]

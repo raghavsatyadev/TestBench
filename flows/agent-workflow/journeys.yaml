@@ -1,8 +1,0 @@
-- id: agent_workflow_01_scripts_syntax
-  name: "Static — Validate agent-workflow Scripts"
-  journey: static
-  driver: static_cmd
-  tier: smoke
-  target_surface: host
-  command: "\"C:\\Program Files\\Git\\bin\\bash.exe\" -n scripts/link-project.sh"
-  component_tags: ["agent-workflow", "scripts"]

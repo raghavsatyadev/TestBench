@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -12,7 +13,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from testbench.config_loader import load_config, load_flows
+from testbench.config_loader import load_config, load_flows, repo_root
 from testbench.controllers.android_world import AndroidWorldClient
 from testbench.controllers.artemis_client import ArtemisBridge
 from testbench.controllers.mobly_android import (
@@ -27,6 +28,7 @@ from testbench.models import DiscoveredDevice, FlowRunResult, SuiteRunSummary, V
 from testbench.reporting.html_report import generate_reports, rebuild_date_index
 from testbench.reporting.lan_server import ensure_windows_firewall_rule, serve_reports_lan
 from testbench.session import apply_phase_c, reaudit_saved_run, run_session_check
+from testbench.settings_store import bootstrap_local_config
 
 app = typer.Typer(help="TestBench — Multi-method E2E test orchestrator across Important Projects.")
 console = Console()
@@ -85,21 +87,61 @@ def session_check() -> None:
     console.print(f"Ollama Local AI:  [{'green' if data['ollama_ok'] else 'red'}]{', '.join(data['ollama_models'][:5]) if data['ollama_ok'] else 'OFFLINE'}[/]")
 
 
+@app.command("setup")
+@app.command("start")
+def setup_command(
+    port: int = typer.Option(8787, "--port", help="TCP port for the Home Wi-Fi Dashboard & Settings UI"),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open Dashboard in browser automatically"),
+    serve_now: bool = typer.Option(True, "--serve/--no-serve", help="Start the live Home Wi-Fi Dashboard right away"),
+) -> None:
+    """One-line setup: auto-bootstrap local config, build dashboard, and open E2E Settings in browser."""
+    root = repo_root()
+    boot = bootstrap_local_config(root)
+    if boot["created"]:
+        for path in boot["created"]:
+            console.print(f"[green]Initialized local config:[/] {path}")
+    else:
+        console.print("[dim]Local config already present (edit visually anytime in Dashboard -> E2E Settings).[/]")
+
+    cfg = load_config(root)
+    reports_root = cfg.root_dir / "reports"
+    rebuild_date_index(reports_root)
+    ok, fw_msg = ensure_windows_firewall_rule(port)
+    console.print(f"[{'green' if ok else 'yellow'}]{fw_msg}[/]")
+
+    if not serve_now:
+        console.print(f"[green]Setup complete.[/] Run `uv run tb serve --port {port}` to launch the dashboard.")
+        return
+
+    if open_browser:
+        try:
+            webbrowser.open(f"http://127.0.0.1:{port}/")
+        except Exception:
+            pass
+    _serve_loop(reports_root, port)
+
+
 @app.command("list-flows")
 def list_flows(
     project: Optional[str] = typer.Option(None, "-p", "--project", help="Comma-separated project ids"),
     tier: Optional[str] = typer.Option(None, "-t", "--tier", help="smoke | nightly | full_release"),
     journey: Optional[str] = typer.Option(None, "-j", "--journey", help="Filter by journey"),
 ) -> None:
-    """List atomic user-journey flows registered across Important Projects."""
+    """List atomic user-journey flows discovered from each project's `.testbench/` directory."""
     cfg = load_config()
     pids = [x.strip() for x in project.split(",")] if project else None
     flows = load_flows(cfg, project_ids=pids, tier=tier, journey=journey)
     table = Table(title=f"Registered Atomic Flows ({len(flows)})")
-    for col in ("Project", "Flow ID", "Journey", "Driver", "Surface", "Precondition", "Tier"):
+    for col in ("Project", "Flow ID", "Journey", "Driver", "Surface", "Config Source"):
         table.add_column(col)
     for f in flows:
-        table.add_row(f.project_id, f.id, f.journey, f.driver.value, f.target_surface, f.precondition.value, f.tier)
+        src = Path(f.source_file).name if f.source_file else "-"
+        if f.source_file:
+            try:
+                src = Path(f.source_file).relative_to(cfg.workspace_root).as_posix()
+            except ValueError:
+                src = f.source_file
+        table.add_row(f.project_id, f.id, f.journey, f.driver.value, f.target_surface, src)
     console.print(table)
 
 

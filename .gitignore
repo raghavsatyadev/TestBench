@@ -17,6 +17,7 @@ allure-results/
 # Secrets & local machine/device config (never commit serials or host paths)
 .env
 config/devices.yaml
+config/project_paths.yaml
 local.overrides.yaml
 *.jks
 secret.properties
@@ -30,3 +31,12 @@ CLAUDE.md
 GEMINI.md
 .idea/
 .vscode/
+# >>> agent-workflow project kit (scripts/link-project.sh) >>>
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/.agents/
+/.claude/
+/.gemini/
+/tmp/
+# <<< agent-workflow project kit <<<

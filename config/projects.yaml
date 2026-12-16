@@ -10,7 +10,7 @@ projects:
     static_commands:
       - name: "Validate shell scripts syntax"
         cmd: "bash -n scripts/link-project.sh"
-    flows_dir: "flows/agent-workflow"
+    flows_dir: ".testbench"
 
   adb-menu:
     name: "adb-menu"
@@ -21,7 +21,7 @@ projects:
       - name: "Compile & Test IntelliJ Plugin"
         cmd: "./gradlew test --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
         needs_gradle_lock: true
-    flows_dir: "flows/adb-menu"
+    flows_dir: ".testbench"
 
   portfolio:
     name: "raghavsatyadev.github.io"
@@ -32,7 +32,7 @@ projects:
       local_serve_dir: "."
       local_port: 4173
     component_tags: ["console", "network", "a11y", "navigation"]
-    flows_dir: "flows/portfolio"
+    flows_dir: ".testbench"
 
   media-server-setup-kit:
     name: "media-server-setup-kit"
@@ -41,7 +41,7 @@ projects:
     static_commands:
       - name: "Validate JSON & Python search plugins"
         cmd: "python -c \"import json, py_compile; json.load(open('qbittorrent-export.json')); py_compile.compile('search-plugins/fitgirl_repacks.py', doraise=True); py_compile.compile('search-plugins/snowfl.py', doraise=True)\""
-    flows_dir: "flows/media-server-setup-kit"
+    flows_dir: ".testbench"
 
   appkit:
     name: "AppKit"
@@ -52,7 +52,7 @@ projects:
       - name: "AppKit JVM & Catalog Verification"
         cmd: "./gradlew :diagnostics-core:jvmTest :backup-crypto:jvmTest :core-utils:jvmTest --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
         needs_gradle_lock: true
-    flows_dir: "flows/appkit"
+    flows_dir: ".testbench"
 
   androidworld:
     name: "AndroidWorld"
@@ -68,7 +68,7 @@ projects:
         cmd: "./gradlew :domain:test :application:test --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q"
         needs_gradle_lock: true
     component_tags: ["AndroidWorld", "McpServerCore", "Adb"]
-    flows_dir: "flows/androidworld"
+    flows_dir: ".testbench"
 
   camerabutton:
     name: "CameraButton"
@@ -81,7 +81,7 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.camerabutton"
       emulator_avd: "wear_api34"
     component_tags: ["CameraButton", "BleHid", "BluetoothHid", "AppKit"]
-    flows_dir: "flows/camerabutton"
+    flows_dir: ".testbench"
 
   bys:
     name: "BulkYoutubeSearch"
@@ -95,7 +95,7 @@ projects:
       emulator_avd: "P10P"
       release_emulator_avd: "P10P-Play"
     component_tags: ["BulkYoutubeSearch", "YoutubeSearch", "AppKit", "Diagnostics"]
-    flows_dir: "flows/bys"
+    flows_dir: ".testbench"
 
   scus:
     name: "SimpleCricketUmpireScorer"
@@ -110,7 +110,7 @@ projects:
     desktop:
       window_title: "Simple Cricket Umpire Scorer"
     component_tags: ["SCUS", "MatchScorer", "Onboarding", "AppKit", "Diagnostics"]
-    flows_dir: "flows/scus"
+    flows_dir: ".testbench"
 
   cashbackpicker:
     name: "CashbackPicker"
@@ -126,7 +126,7 @@ projects:
     desktop:
       window_title: "CashbackPicker"
     component_tags: ["CashbackPicker", "CatalogClient", "GmailAuth", "CardEngine", "AppKit"]
-    flows_dir: "flows/cashbackpicker"
+    flows_dir: ".testbench"
 
   dashlink:
     name: "DashLink"
@@ -141,7 +141,7 @@ projects:
     desktop:
       window_title: "DashLink"
     component_tags: ["DashLink", "CameraX", "LinkBridge", "AppKit"]
-    flows_dir: "flows/dashlink"
+    flows_dir: ".testbench"
 
   grammarfix:
     name: "GrammarFix"
@@ -156,7 +156,7 @@ projects:
     desktop:
       window_title: "GrammarFix"
     component_tags: ["GrammarFix", "LlamaEngine", "TextProcess", "AppKit"]
-    flows_dir: "flows/grammarfix"
+    flows_dir: ".testbench"
 
   openplayer:
     name: "OpenPlayer"
@@ -171,7 +171,7 @@ projects:
     desktop:
       window_title: "OpenPlayer"
     component_tags: ["OpenPlayer", "Media3", "CastSession", "AppKit"]
-    flows_dir: "flows/openplayer"
+    flows_dir: ".testbench"
 
   tvfreedom:
     name: "TVFreedom"
@@ -187,7 +187,7 @@ projects:
       - name: "TVFreedom Python Core Tests"
         cmd: "pytest -q"
     component_tags: ["TVFreedom", "ChannelCatalog", "TvPlayer", "AppKit"]
-    flows_dir: "flows/tvfreedom"
+    flows_dir: ".testbench"
 
   wardenplus:
     name: "WardenPlus"
@@ -202,7 +202,7 @@ projects:
     desktop:
       window_title: "WardenPlus"
     component_tags: ["WardenPlus", "PermissionGuard", "AppScanner", "AppKit"]
-    flows_dir: "flows/wardenplus"
+    flows_dir: ".testbench"
 
   jobfinder:
     name: "JobFinder"
@@ -221,7 +221,7 @@ projects:
       keep_running: true
       requires_login: true
     component_tags: ["JobFinder", "LanDiscovery", "Pairing", "SyncClient", "AppKit"]
-    flows_dir: "flows/jobfinder"
+    flows_dir: ".testbench"
 
   phonebackup:
     name: "PhoneBackup"
@@ -241,7 +241,7 @@ projects:
       keep_running: true
       requires_login: true
     component_tags: ["PhoneBackup", "BackupCrypto", "LanDiscovery", "SyncServer", "AppKit"]
-    flows_dir: "flows/phonebackup"
+    flows_dir: ".testbench"
 
   deskdeck:
     name: "DeskDeck"
@@ -254,4 +254,4 @@ projects:
       requires_login: true
       keep_running: true
     component_tags: ["DeskDeck", "Auth", "Passkey", "AppLauncher", "PcControl"]
-    flows_dir: "flows/deskdeck"
+    flows_dir: ".testbench"

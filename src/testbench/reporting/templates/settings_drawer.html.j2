@@ -1,0 +1,332 @@
+<!-- E2E Settings Modal (Project Folder Paths, .testbench Journeys Discovery & Devices/AI) -->
+<div id="settings-backdrop" class="modal-backdrop" hidden>
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="settings-title" style="margin:0;font-size:20px;letter-spacing:-0.02em;">E2E Test Settings</h2>
+        <div class="muted" id="settings-subtitle">Configure project folder paths &amp; devices. Saved locally (never pushed to git).</div>
+      </div>
+      <button type="button" class="btn-icon" id="settings-close" aria-label="Close settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="modal-tabs" role="tablist">
+      <button type="button" class="tab-pill active" data-settings-tab="paths">Project Folders</button>
+      <button type="button" class="tab-pill" data-settings-tab="devices">Devices &amp; Local AI</button>
+    </div>
+
+    <div id="settings-banner" class="settings-banner" hidden></div>
+
+    <!-- TAB 1: Project Folder Paths -->
+    <div class="modal-body" data-settings-pane="paths">
+      <div class="field-block">
+        <label for="ws-root-input">Workspace Root Folder</label>
+        <input id="ws-root-input" class="text-input mono" type="text" placeholder="e.g. C:\Work\Projects" />
+        <div class="field-hint">Relative project paths below resolve under this folder. Full absolute paths also work.</div>
+      </div>
+
+      <div class="settings-toolbar">
+        <input id="proj-filter-input" class="text-input" type="search" placeholder="Filter projects..." style="max-width:260px;" />
+        <button type="button" class="btn" id="toggle-add-proj">+ Add Project</button>
+      </div>
+
+      <div id="add-proj-box" class="add-proj-box" hidden>
+        <div class="add-proj-grid">
+          <input id="new-proj-id" class="text-input mono" placeholder="project-id (e.g. myapp)" />
+          <input id="new-proj-name" class="text-input" placeholder="Display Name (e.g. MyApp)" />
+          <input id="new-proj-path" class="text-input mono" placeholder="Folder path (relative or full)" />
+          <select id="new-proj-arch" class="text-input">
+            <option value="cmp_full">Android / CMP App</option>
+            <option value="cmp_paired">Paired Mobile + Desktop</option>
+            <option value="web_static">Website / Web App</option>
+            <option value="cmp_desktop">Desktop App</option>
+            <option value="setup_kit">CLI / Static Repo</option>
+          </select>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+          <button type="button" class="btn" id="cancel-add-proj">Cancel</button>
+          <button type="button" class="btn btn-tonal" id="confirm-add-proj">Add &amp; Create Starter .testbench</button>
+        </div>
+      </div>
+
+      <div id="proj-paths-list" class="proj-paths-list"></div>
+    </div>
+
+    <!-- TAB 2: Devices & AI Models -->
+    <div class="modal-body" data-settings-pane="devices" hidden>
+      <div class="field-grid-2">
+        <div class="field-block">
+          <label for="ai-ollama-url">Ollama Server URL</label>
+          <input id="ai-ollama-url" class="text-input mono" type="text" />
+        </div>
+        <div class="field-block">
+          <label for="ai-vision-model">Blind Video Audit Model (VLM)</label>
+          <input id="ai-vision-model" class="text-input mono" type="text" />
+        </div>
+        <div class="field-block">
+          <label for="ai-explainer-model">Layman Explainer Model</label>
+          <input id="ai-explainer-model" class="text-input mono" type="text" />
+        </div>
+        <div class="field-block">
+          <label for="ai-fast-model">Fast Fallback Model</label>
+          <input id="ai-fast-model" class="text-input mono" type="text" />
+        </div>
+      </div>
+
+      <div class="sec-head" style="margin-top:16px;">
+        <h3 style="margin:0;font-size:15px;">Configured Devices</h3>
+        <span class="muted" id="connected-adb-hint"></span>
+      </div>
+      <div id="devices-list" class="proj-paths-list"></div>
+    </div>
+
+    <div class="modal-foot">
+      <div class="muted mono" id="settings-file-path" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        <button type="button" class="btn" id="settings-reset" title="Reset folder paths to defaults">Reset Defaults</button>
+        <button type="button" class="btn btn-primary" id="settings-save">Save Settings</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const INITIAL_PATHS = {{ settings_snapshot_json | safe }};
+  const backdrop = document.getElementById("settings-backdrop");
+  const openBtn = document.getElementById("open-settings-btn");
+  const closeBtn = document.getElementById("settings-close");
+  const saveBtn = document.getElementById("settings-save");
+  const resetBtn = document.getElementById("settings-reset");
+  const banner = document.getElementById("settings-banner");
+  const wsInput = document.getElementById("ws-root-input");
+  const listEl = document.getElementById("proj-paths-list");
+  const filterEl = document.getElementById("proj-filter-input");
+  const filePathEl = document.getElementById("settings-file-path");
+  const devListEl = document.getElementById("devices-list");
+  const adbHintEl = document.getElementById("connected-adb-hint");
+  const addBox = document.getElementById("add-proj-box");
+
+  let activeTab = "paths";
+  let liveMode = location.protocol.startsWith("http");
+  let pathsState = INITIAL_PATHS || { workspace_root: "", projects: [], config_file: "config/project_paths.yaml" };
+  let devicesState = null;
+
+  const showBanner = (msg, kind) => {
+    banner.hidden = false;
+    banner.className = "settings-banner " + (kind || "info");
+    banner.textContent = msg;
+  };
+  const hideBanner = () => { banner.hidden = true; };
+
+  const renderPaths = () => {
+    wsInput.value = pathsState.workspace_root || "";
+    filePathEl.textContent = pathsState.config_file || "config/project_paths.yaml";
+    const q = (filterEl.value || "").trim().toLowerCase();
+    listEl.innerHTML = "";
+    (pathsState.projects || []).forEach((p) => {
+      if (q && !(p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))) return;
+      const row = document.createElement("div");
+      row.className = "path-row";
+      const badgeClass = !p.exists ? "pill-fail" : (p.has_in_repo_journeys ? "pill-pass" : "pill-warn");
+      const badgeText = !p.exists
+        ? "Folder missing"
+        : (p.has_in_repo_journeys ? `Found · ${p.flow_count} flow${p.flow_count === 1 ? "" : "s"} (.testbench)` : "Found · No .testbench YAML");
+      row.innerHTML = `
+        <div class="path-row-top">
+          <div style="min-width:0;">
+            <strong style="font-size:14px;">${p.name}</strong>
+            <span class="mono muted" style="font-size:11px;margin-left:6px;">${p.id}</span>
+          </div>
+          <span class="pill ${badgeClass}">${badgeText}</span>
+        </div>
+        <input class="text-input mono proj-path-input" data-pid="${p.id}" type="text" value="${(p.path || "").replace(/"/g, "&quot;")}" ${liveMode ? "" : "readonly"} />
+        <div class="field-hint mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;">${p.resolved_path || ""}</div>
+      `;
+      listEl.appendChild(row);
+    });
+  };
+
+  const renderDevices = () => {
+    if (!devicesState) return;
+    document.getElementById("ai-ollama-url").value = devicesState.tools?.ollama_url || "";
+    document.getElementById("ai-vision-model").value = devicesState.tools?.vision_model || "";
+    document.getElementById("ai-explainer-model").value = devicesState.tools?.explainer_model || "";
+    document.getElementById("ai-fast-model").value = devicesState.tools?.fast_explainer_model || "";
+    if (activeTab === "devices") filePathEl.textContent = devicesState.config_file || "config/devices.yaml";
+    const conn = devicesState.connected_adb || [];
+    adbHintEl.textContent = conn.length ? `Connected now: ${conn.map(c => c.model + " (" + c.serial + ")").join(", ")}` : "No ADB devices attached right now";
+
+    devListEl.innerHTML = "";
+    (devicesState.devices || []).forEach((d) => {
+      const row = document.createElement("div");
+      row.className = "path-row";
+      row.dataset.devId = d.id;
+      row.innerHTML = `
+        <div class="path-row-top">
+          <strong style="font-size:14px;">${d.display_name}</strong>
+          <span class="pill pill-info">${d.role}</span>
+        </div>
+        <div class="field-grid-2" style="margin-top:6px;">
+          <input class="text-input dev-name" type="text" value="${(d.display_name || "").replace(/"/g, "&quot;")}" placeholder="Display name" ${liveMode ? "" : "readonly"} />
+          <input class="text-input mono dev-serial" type="text" value="${(d.serial_match || "").replace(/"/g, "&quot;")}" placeholder="Serial / prefix" ${liveMode ? "" : "readonly"} />
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" class="dev-keep" ${d.keep_logged_in ? "checked" : ""} ${liveMode ? "" : "disabled"} /> Keep logged in</label>
+          <label style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" class="dev-dest" ${d.allow_destructive ? "checked" : ""} ${liveMode ? "" : "disabled"} /> Allow destructive resets</label>
+        </div>
+      `;
+      devListEl.appendChild(row);
+    });
+  };
+
+  const fetchLive = async () => {
+    if (!liveMode) {
+      showBanner("Opened as a static file. Run `uv run tb setup` to edit and save settings live over Wi-Fi.", "warn");
+      saveBtn.disabled = true;
+      resetBtn.disabled = true;
+      renderPaths();
+      return;
+    }
+    try {
+      const [pr, dr] = await Promise.all([
+        fetch("/api/settings/project-paths"),
+        fetch("/api/settings/devices")
+      ]);
+      if (pr.ok) pathsState = await pr.json();
+      if (dr.ok) devicesState = await dr.json();
+      hideBanner();
+      renderPaths();
+      renderDevices();
+    } catch (e) {
+      liveMode = false;
+      saveBtn.disabled = true;
+      resetBtn.disabled = true;
+      showBanner("Dashboard server not connected. Start with `uv run tb setup` to save changes.", "warn");
+      renderPaths();
+    }
+  };
+
+  const openModal = () => {
+    backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    fetchLive();
+  };
+  const closeModal = () => {
+    backdrop.hidden = true;
+    document.body.style.overflow = "";
+  };
+
+  if (openBtn) openBtn.addEventListener("click", openModal);
+  if (closeBtn) closeBtn.addEventListener("click", closeModal);
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !backdrop.hidden) closeModal(); });
+  filterEl.addEventListener("input", renderPaths);
+
+  document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeTab = btn.dataset.settingsTab;
+      document.querySelectorAll("[data-settings-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("[data-settings-pane]").forEach((p) => { p.hidden = p.dataset.settingsPane !== activeTab; });
+      resetBtn.hidden = activeTab !== "paths";
+      if (activeTab === "devices") renderDevices();
+      else renderPaths();
+    });
+  });
+
+  document.getElementById("toggle-add-proj").addEventListener("click", () => { addBox.hidden = !addBox.hidden; });
+  document.getElementById("cancel-add-proj").addEventListener("click", () => { addBox.hidden = true; });
+  document.getElementById("confirm-add-proj").addEventListener("click", async () => {
+    const id = document.getElementById("new-proj-id").value.trim();
+    const name = document.getElementById("new-proj-name").value.trim() || id;
+    const path = document.getElementById("new-proj-path").value.trim() || name;
+    const archetype = document.getElementById("new-proj-arch").value;
+    if (!id) { showBanner("Enter a project ID first.", "fail"); return; }
+    const res = await fetch("/api/settings/project-paths", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspace_root: wsInput.value.trim(), add_project: { id, name, path, archetype } })
+    });
+    if (res.ok) {
+      pathsState = await res.json();
+      addBox.hidden = true;
+      document.getElementById("new-proj-id").value = "";
+      document.getElementById("new-proj-name").value = "";
+      document.getElementById("new-proj-path").value = "";
+      renderPaths();
+      showBanner(`Added ${name} and saved to config/project_paths.yaml.`, "pass");
+    } else {
+      showBanner("Could not save new project.", "fail");
+    }
+  });
+
+  resetBtn.addEventListener("click", async () => {
+    const res = await fetch("/api/settings/project-paths", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspace_root: wsInput.value.trim(), reset_defaults: true })
+    });
+    if (res.ok) {
+      pathsState = await res.json();
+      renderPaths();
+      showBanner("Project folder paths reset to defaults.", "pass");
+    }
+  });
+
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    try {
+      if (activeTab === "paths") {
+        const project_paths = {};
+        document.querySelectorAll(".proj-path-input").forEach((inp) => {
+          project_paths[inp.dataset.pid] = inp.value.trim();
+        });
+        const res = await fetch("/api/settings/project-paths", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace_root: wsInput.value.trim(), project_paths })
+        });
+        if (!res.ok) throw new Error("Save failed");
+        pathsState = await res.json();
+        renderPaths();
+        showBanner("Saved project folder paths to config/project_paths.yaml.", "pass");
+      } else {
+        const devices = [];
+        devListEl.querySelectorAll(".path-row").forEach((row) => {
+          const orig = (devicesState?.devices || []).find((d) => d.id === row.dataset.devId) || {};
+          devices.push({
+            id: row.dataset.devId,
+            role: orig.role || "physical",
+            display_name: row.querySelector(".dev-name").value.trim(),
+            serial_match: row.querySelector(".dev-serial").value.trim(),
+            keep_logged_in: row.querySelector(".dev-keep").checked,
+            allow_destructive: row.querySelector(".dev-dest").checked
+          });
+        });
+        const res = await fetch("/api/settings/devices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tools: {
+              ollama_url: document.getElementById("ai-ollama-url").value.trim(),
+              vision_model: document.getElementById("ai-vision-model").value.trim(),
+              explainer_model: document.getElementById("ai-explainer-model").value.trim(),
+              fast_explainer_model: document.getElementById("ai-fast-model").value.trim()
+            },
+            devices
+          })
+        });
+        if (!res.ok) throw new Error("Save failed");
+        devicesState = await res.json();
+        renderDevices();
+        showBanner("Saved device & AI model settings to config/devices.yaml.", "pass");
+      }
+    } catch (e) {
+      showBanner("Failed to save settings: " + e.message, "fail");
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+})();
+</script>

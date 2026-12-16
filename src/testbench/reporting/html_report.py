@@ -11,7 +11,9 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from testbench.config_loader import load_config, repo_root
 from testbench.models import FlowRunResult, SuiteRunSummary, Verdict
+from testbench.settings_store import inspect_project_paths
 
 
 def _rel_href(target: str | None, base_dir: Path) -> str | None:
@@ -258,19 +260,30 @@ def rebuild_date_index(reports_root: Path) -> Path:
                     "runs": len(verdicts),
                     "flaky": flaky_hits,
                     "false_green": fg_hits,
-                    "fails": fail_hits,
+                    "fail": fail_hits,
                     "passes": pass_hits,
                     "latest": verdicts[0],
                 }
             )
-    flaky_flows.sort(key=lambda x: (x["false_green"] * 3 + x["flaky"] * 2 + x["fails"]), reverse=True)
+    flaky_flows.sort(key=lambda x: (x["false_green"] * 3 + x["flaky"] * 2 + x["fail"]), reverse=True)
 
+    settings_snapshot: dict[str, Any] = {"workspace_root": "", "config_file": "config/project_paths.yaml", "projects": []}
+    try:
+        cfg = load_config(repo_root())
+        settings_snapshot = inspect_project_paths(cfg)
+    except Exception:
+        pass
+
+    sorted_grouped = dict(sorted(grouped.items(), reverse=True))
     templates_dir = Path(__file__).parent / "templates"
     env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
     html = env.get_template("dashboard.html.j2").render(
-        grouped_dates=sorted(grouped.items(), reverse=True),
+        grouped=sorted_grouped,
+        latest_run=trend_points[0] if trend_points else None,
+        total_runs=len(trend_points),
         chart_pts=chart_pts,
         flaky_flows=flaky_flows[:12],
+        settings_snapshot_json=json.dumps(settings_snapshot, ensure_ascii=False),
     )
     out = reports_root / "index.html"
     out.write_text(html, encoding="utf-8")

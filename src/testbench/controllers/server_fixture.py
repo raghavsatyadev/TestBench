@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from testbench.models import ProjectConfig
+from testbench.settings_store import resolve_project_dir
 
 
 class ManagedServer:
@@ -84,7 +85,7 @@ class ServerFixtureManager:
             if self.probe_http(web.base_url, ignore_https=web.ignore_https_errors):
                 return True, f"Managed server ready at {web.base_url}"
 
-        cwd = self.workspace_root / project.path
+        cwd = resolve_project_dir(self.workspace_root, project.path)
         proc = subprocess.Popen(
             web.server_cmd,
             cwd=str(cwd),
