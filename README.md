@@ -109,6 +109,14 @@ uv run tb mobly-paired -p myapp                     # desktop and phone pairing 
 
 - **The report server has no password.** `tb setup` and `tb serve` listen on all network interfaces, so anyone on the same network can watch the recordings and change E2E Settings (project paths, device entries, model names and the Ollama URL). Run it only on a network you trust, and stop it when you are done.
 - Recordings and screenshots can show personal data. Logs are redacted, but check reports before sharing them.
-- Video review runs locally. `--escalate-cloud` sends disputed or failed results to Google Gemini for a second opinion and needs `GEMINI_API_KEY`.
-- Physical phones are never wiped or uninstalled from with the default device config; destructive journeys use emulators.
+- Video review runs locally. With `--escalate-cloud` and `GEMINI_API_KEY` set, disputed or failed flows also send a keyframe sheet, the last frame and the expected results to Google Gemini. `--privacy-blur` is applied after review, so those images are sent unblurred.
+- With the default device config, physical phones are never wiped and apps are never uninstalled from them. Destructive journeys run on emulators.
 - `config/devices.yaml`, `config/auth/` (saved browser sessions), `reports/`, `baselines/` and `tmp/` are gitignored.
+
+## Support
+
+My apps and tools are free and open source. If one saves you time, you can support the work:
+
+| India (UPI) | International (GitHub Sponsors) |
+| :---: | :---: |
+| <a href="https://raghavsatyadev.github.io/donate/"><img src="https://raghavsatyadev.github.io/donate/upi-qr.png" width="136" alt="UPI QR code for satyadev@goaxb" /></a><br />`satyadev@goaxb` · [Open donate page](https://raghavsatyadev.github.io/donate/) | [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor_on_GitHub-raghavsatyadev-1b6b46?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/raghavsatyadev)<br />One-time or monthly via GitHub Sponsors |
