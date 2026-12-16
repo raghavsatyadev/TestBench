@@ -4,6 +4,14 @@ End-to-end test runner for Android apps, Windows desktop apps, websites and stat
 
 It is built around my own projects (about 200 flows across 18 of them). The project list in `config/projects.yaml` is mine; edit it or add your projects from **E2E Settings**.
 
+<p align="center">
+  <img src="docs/media/demo.gif" alt="TestBench HTML report dashboard walkthrough showing pass-rate trend, run details, video evidence, and step logs" width="720" />
+</p>
+
+| Dashboard overview | Run summary & step logs | Video & screenshot evidence |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/dashboard-overview.png" alt="TestBench dashboard overview with pass-rate trend and flake watchlist" width="280" /> | <img src="docs/screenshots/run-detail.png" alt="TestBench run detail showing verified journeys, step trace, and logs" width="280" /> | <img src="docs/screenshots/flow-evidence.png" alt="TestBench flow card with recorded MP4 video and step screenshot thumbnails" width="280" /> |
+
 ## Install
 
 ### Install with an AI agent (recommended)
