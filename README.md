@@ -1,79 +1,114 @@
 # TestBench
 
-Multi-method, multi-device test orchestrator for all projects in `Important Projects.txt`.
+End-to-end test runner for Android apps, Windows desktop apps, websites and static checks. Journeys are YAML files kept in each app's repository; TestBench runs them, records video and logs, and builds HTML reports by date.
 
-## One-Line Setup
+It is built around my own projects (about 200 flows across 18 of them). The project list in `config/projects.yaml` is mine; edit it or add your projects from **E2E Settings**.
+
+## Install
+
+### Install with an AI agent (recommended)
+
+```text
+Help me set up TestBench: https://github.com/raghavsatyadev/TestBench.git
+
+1. Clone the repository locally (ask me where if unsure). Do not run anything yet.
+2. Review pyproject.toml, src/testbench/ and config/ for network listeners, commands run on my
+   machine or devices, firewall changes, cloud uploads and files written outside the clone.
+3. Summarize what you found and which optional tools are missing. Wait for my approval.
+4. After I approve, run: uv run tb setup
+```
+
+### Manual install
+
+Needs Windows, Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
+git clone https://github.com/raghavsatyadev/TestBench.git
+cd TestBench
 uv run tb setup
 ```
 
-That single command bootstraps local gitignored configs (`config/devices.yaml` and `config/project_paths.yaml`), builds the report dashboard, opens it in your browser, and serves it over home Wi-Fi (`http://<LAN_IP>:8787/`). From **E2E Settings** inside the dashboard you can configure workspace/project folder paths, add new projects, and edit device or local AI model settings visually.
+`tb setup` creates the gitignored `config/devices.yaml` and `config/project_paths.yaml`, builds the dashboard, opens it in your browser and serves it on port `8787`. It keeps running until you press Ctrl+C. Read [Privacy and safety](#privacy-and-safety) before using it on a shared network.
 
-## Where Journey Configs Live
+Install only the tools your journeys use:
 
-Each app owns its own user-journey config inside its repository at:
+| Target | Tools |
+| --- | --- |
+| Android | `adb` and an emulator or phone, [Maestro](https://github.com/mobile-dev-inc/Maestro), `scrcpy` (falls back to `adb screenrecord`), AndroidWorld MCP (falls back to plain ADB), Artemis |
+| Windows desktop | [cua-driver](https://github.com/trycua/cua), `ffmpeg` |
+| Web and mobile web | [Playwright](https://playwright.dev/python/) with Chrome or Edge, `ffmpeg` |
+| Video review and failure summaries | [Ollama](https://ollama.com/) with a vision model (`qwen3-vl-artemis:8b` by default), `ffmpeg` |
 
+## Journeys
+
+Put one or more YAML files in `<ProjectRoot>/.testbench/`. All `*.yaml` files there are loaded. If a project has none, TestBench looks in `flows/<project_id>/`.
+
+```yaml
+- id: myapp_settings_01_theme
+  project_id: myapp
+  name: "Theme toggle persists across relaunch"
+  journey: settings
+  driver: androidworld
+  tier: smoke
+  target_surface: android
+  steps:
+    - {action: relaunch}
+    - {action: tap_text, target: "Switch to light theme"}
+    - {action: relaunch}
+    - {action: assert_ui_text, value: "Switch to dark theme"}
+  visual_expectations:
+    - "The app is still light after the relaunch"
+  forbidden_visuals:
+    - "App crash dialog"
 ```
-<ProjectRoot>/.testbench/journeys.yaml
-```
 
-TestBench automatically discovers every `*.yaml` inside `<ProjectRoot>/.testbench/` using the paths configured in **E2E Settings** (`config/project_paths.yaml`).
+| `driver` | Runs |
+| --- | --- |
+| `maestro` | A Maestro flow |
+| `androidworld` | UI steps through AndroidWorld MCP or ADB |
+| `artemis` | A goal for the Artemis visual agent |
+| `mobly_paired` | A desktop and phone pairing suite on [Google Mobly](https://github.com/google/mobly) |
+| `desktop_cua` | A Windows desktop app through cua-driver |
+| `web_playwright` | A website or PWA in Playwright |
+| `static_cmd` | A command, such as a build or a validation script |
 
-## Stack
+Tiers are `smoke`, `nightly` and `full_release`. Flows that wipe app data are marked `precondition: fresh_install` and run on emulators only.
 
-- **Multi-Device Orchestration:** [Google Mobly](https://github.com/google/mobly) + `pytest` + `Typer` (`tb` CLI)
-- **Mobile UI Execution:** [Maestro](https://github.com/mobile-dev-inc/Maestro) (YAML flows), **AndroidWorld MCP** (UI tree, screenshots, logcat, crash inspection with ADB fallback), and **Artemis** (visual agent)
-- **Desktop & Paired Servers:** [cua-driver](https://github.com/trycua/cua) + supervised server fixtures (`DeskDeck`, `JobFinder`, `PhoneBackup`, `AndroidWorld`) that stay logged in and capture server logs per flow
-- **Web & Mobile PWA:** [Playwright](https://playwright.dev/python/) (Desktop + 412px mobile viewport, video, console & network logs)
-- **Video & Perf Telemetry:** `scrcpy 5.1` headless MP4 (`adb screenrecord` fallback), `ffmpeg gdigrab` (Desktop), Playwright H.264 MP4 (Web), plus `am start -W`, `dumpsys gfxinfo` (jank/p95), and `dumpsys meminfo` (PSS MB)
-- **Independent Video Proof & Plain-English Summary:** `ffmpeg` keyframe contact sheets checked blindly by local Ollama (`qwen3-vl-artemis:8b`, optional `--escalate-cloud` Gemini 2nd opinion) to catch false greens, plus short plain-English failure cards (`nimble` / `qwen4`) with collapsible Engineering Details
-- **Visual Baseline Diff & Privacy Blur:** Pixel diff against `baselines/` (`--update-baselines`) and optional central-region PII blur (`--privacy-blur`) applied after auditing; `--privacy-blur-video` (or `privacy_blur_video: true` on a flow) blurs recordings too
-- **Signed-in web journeys:** run `uv run tb web-login -p deskdeck` once, sign in by hand, then add `storage_state: deskdeck` to the flow (saved under gitignored `config/auth/`)
-- **Mobile-Friendly Home Wi-Fi Reports:** Material 3 Expressive date-wise dashboard (`reports/index.html`) with Light/Dark circular theme reveal, SVG pass-rate trends, flake watchlist, live **E2E Settings**, and HTTP 206 byte-range MP4 seeking (`tb serve` / `tb setup`)
+## How a run works
 
-## Safety Guardrails
+1. **Build and install** (optional): one Gradle build at a time, then a device-safe APK install.
+2. **Run:** each flow records MP4 video, screenshots, component logs and, on Android, start time, jank and memory figures. Desktop and web server fixtures are started and supervised for the flows that need them.
+3. **Review:** a local vision model checks video keyframe sheets without seeing the runner's result, to catch false passes. Screenshots are compared with saved baselines, and failures get a short plain-English explanation.
 
-- **MIUI / USB test phones** (configured in local `config/devices.yaml`): Auto-unlocked via your local unlock script, installs only through `miui-install.sh`, never uninstalled or wiped (`pm clear` blocked), Maestro uses `--no-reinstall-driver`.
-- **Wireless personal phones**: Never wiped or uninstalled; checks lock state first and uses word-by-word `KEYCODE_SPACE` typing for Gboard.
-- **Headless Emulators (`P10P`, `P10P-Play`, `wear_api34`)**: Handle destructive `fresh_install` onboarding journeys and shut down before Phase C AI auditing to protect RAM.
-- **Single-Gradle-Build Lock**: `tmp/gradle.lock` enforces one Gradle build at a time (`--no-daemon -Pkotlin.compiler.execution.strategy=in-process`).
+## Reports
+
+- Dashboard at `reports/index.html`: results by date, pass-rate trend, flaky flow watchlist, light and dark themes, and E2E Settings (when served).
+- Each run keeps video, screenshots, step trace and logs for passing and failing flows, grouped by project under `reports/<date>/`.
+- JUnit XML and Allure result files.
+- MP4 seeking works from phones and tablets on the same network.
 
 ## Commands
 
 ```powershell
-# One-line setup + launch Dashboard & E2E Settings over Home Wi-Fi
-uv run tb setup
-
-# Inspect devices, lock states, AndroidWorld MCP, and Artemis
-uv run tb devices
-
-# Consolidated readiness check (logged-in Desktop apps, Web servers, Mobile apps, Ollama)
-uv run tb session-check
-
-# List all atomic user-journey flows discovered from each app's .testbench/ folder
-uv run tb list-flows
-
-# Phase A: Build & safely install DevDebug / ProdRelease / GitRelease APKs
-uv run tb build-install -p scus,cashbackpicker -v DevDebug,ProdRelease
-
-# Run smoke tier across changed projects only, with blind video check + Wi-Fi server
-uv run tb run --changed -t smoke --start-emulator --serve
-
-# Run specific journeys (onboarding on emulator, or pairing on paired apps)
-uv run tb run -j onboarding --start-emulator
-uv run tb run -p phonebackup,jobfinder -j pairing
-
-# Save visual baselines / blur PII in screenshots / enable cloud vision 2nd opinion
-uv run tb run -p portfolio -t smoke --update-baselines --privacy-blur --escalate-cloud
-
-# Re-audit a saved run offline (no devices needed) or rebuild date-wise dashboard
-uv run tb audit reports/2026-12-16/run-042600
-uv run tb report
-
-# Serve date-wise HTML reports & MP4 videos over Home Wi-Fi (phone/tablet/laptop friendly)
-uv run tb serve --port 8787
-
-# Run Google Mobly multi-device paired Desktop+Phone suite
-uv run tb mobly-paired -p phonebackup
+uv run tb devices                                   # devices, lock state, AndroidWorld MCP, Artemis
+uv run tb session-check                             # apps, servers and Ollama ready?
+uv run tb list-flows                                # flows found in each project
+uv run tb build-install -p myapp -v DevDebug        # build and install APKs
+uv run tb run --changed -t smoke --start-emulator   # changed projects, smoke tier
+uv run tb run -p myapp -j settings -d <serial>      # one journey on one device
+uv run tb web-login -p myapp                        # sign in once, reuse the browser session
+uv run tb audit reports/<date>/<run-id>             # review a saved run again, no device needed
+uv run tb report                                    # rebuild the dashboard
+uv run tb serve --port 8787                         # serve reports on the local network
+uv run tb mobly-paired -p myapp                     # desktop and phone pairing suite
 ```
+
+`tb run` also takes `--build`, `--update-baselines`, `--retries`, `--serve`, `--privacy-blur` (screenshots), `--privacy-blur-video` and `--escalate-cloud`.
+
+## Privacy and safety
+
+- **The report server has no password.** `tb setup` and `tb serve` listen on all network interfaces, so anyone on the same network can watch the recordings and change E2E Settings (project paths, device entries, model names and the Ollama URL). Run it only on a network you trust, and stop it when you are done.
+- Recordings and screenshots can show personal data. Logs are redacted, but check reports before sharing them.
+- Video review runs locally. `--escalate-cloud` sends disputed or failed results to Google Gemini for a second opinion and needs `GEMINI_API_KEY`.
+- Physical phones are never wiped or uninstalled from with the default device config; destructive journeys use emulators.
+- `config/devices.yaml`, `config/auth/` (saved browser sessions), `reports/`, `baselines/` and `tmp/` are gitignored.
