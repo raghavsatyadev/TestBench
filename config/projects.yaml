@@ -164,9 +164,6 @@ projects:
       app_id_dev: "io.github.raghavsatyadev.openplayer.debug"
       app_id_prod: "io.github.raghavsatyadev.openplayer"
       emulator_avd: "P10P"
-    desktop:
-      exe_path: "${LOCALAPPDATA}/OpenPlayer/OpenPlayer.exe"
-      window_title: "OpenPlayer"
     component_tags: ["OpenPlayer", "Media3", "CastSession", "AppKit"]
     flows_dir: ".testbench"
 
