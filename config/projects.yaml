@@ -196,8 +196,6 @@ projects:
       app_id_dev: "io.github.raghavsatyadev.wardenplus.debug"
       app_id_prod: "io.github.raghavsatyadev.wardenplus"
       emulator_avd: "P10P"
-    desktop:
-      window_title: "WardenPlus"
     component_tags: ["WardenPlus", "WardenPlusMonitor", "WardenSetup", "AppKit"]
     flows_dir: ".testbench"
 
