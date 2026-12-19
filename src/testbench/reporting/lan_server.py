@@ -98,7 +98,7 @@ def _make_range_handler(root_dir: Path, bench_root: Path) -> type[http.server.Si
 
             start = int(m.group(1))
             end = int(m.group(2)) if m.group(2) else file_size - 1
-            if start >= file_size:
+            if start >= file_size or end < start:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{file_size}")
                 self.end_headers()
@@ -109,7 +109,6 @@ def _make_range_handler(root_dir: Path, bench_root: Path) -> type[http.server.Si
             ctype = mimetypes.guess_type(str(fs_path))[0] or "application/octet-stream"
             self.send_response(206)
             self.send_header("Content-Type", ctype)
-            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
             self.send_header("Content-Length", str(length))
             self.send_header("Cache-Control", "no-cache")
@@ -181,6 +180,10 @@ def serve_reports_lan(
 
 def ensure_windows_firewall_rule(port: int = 8787) -> tuple[bool, str]:
     """Check if a Windows Private-network firewall rule exists for the LAN report port."""
+    import os
+
+    if os.name != "nt":
+        return True, "Non-Windows host — skipped Windows Firewall check."
     rule_name = f"TestBench Reports LAN ({port})"
     chk = subprocess.run(
         ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule_name}"],

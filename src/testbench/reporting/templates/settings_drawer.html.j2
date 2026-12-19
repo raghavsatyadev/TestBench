@@ -126,6 +126,9 @@
   };
   const hideBanner = () => { banner.hidden = true; };
 
+  const escHtml = (v) =>
+    String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
   const renderPaths = () => {
     wsInput.value = pathsState.workspace_root || "";
     filePathEl.textContent = pathsState.config_file || "config/project_paths.yaml";
@@ -142,13 +145,13 @@
       row.innerHTML = `
         <div class="path-row-top">
           <div style="min-width:0;">
-            <strong style="font-size:14px;">${p.name}</strong>
-            <span class="mono muted" style="font-size:11px;margin-left:6px;">${p.id}</span>
+            <strong style="font-size:14px;">${escHtml(p.name)}</strong>
+            <span class="mono muted" style="font-size:11px;margin-left:6px;">${escHtml(p.id)}</span>
           </div>
-          <span class="pill ${badgeClass}">${badgeText}</span>
+          <span class="pill ${badgeClass}">${escHtml(badgeText)}</span>
         </div>
-        <input class="text-input mono proj-path-input" data-pid="${p.id}" type="text" value="${(p.path || "").replace(/"/g, "&quot;")}" ${liveMode ? "" : "readonly"} />
-        <div class="field-hint mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;">${p.resolved_path || ""}</div>
+        <input class="text-input mono proj-path-input" data-pid="${escHtml(p.id)}" type="text" value="${escHtml(p.path || "")}" ${liveMode ? "" : "readonly"} />
+        <div class="field-hint mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;">${escHtml(p.resolved_path || "")}</div>
       `;
       listEl.appendChild(row);
     });

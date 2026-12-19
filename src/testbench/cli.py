@@ -126,12 +126,7 @@ def setup_command(
         console.print(f"[green]Setup complete.[/] Run `uv run tb serve --port {port}` to launch the dashboard.")
         return
 
-    if open_browser:
-        try:
-            webbrowser.open(f"http://127.0.0.1:{port}/")
-        except Exception:
-            pass
-    _serve_loop(reports_root, port)
+    _serve_loop(reports_root, port, open_url=f"http://127.0.0.1:{port}/" if open_browser else None)
 
 
 @app.command("list-flows")
@@ -175,6 +170,7 @@ def build_install(
     else:
         serials = [d.serial for d in devs if not d.ignored and d.state == "device"]
 
+    had_failure = False
     for pid in pids:
         proj = cfg.projects.get(pid)
         if not proj or not proj.android:
@@ -184,10 +180,16 @@ def build_install(
         rows = build_and_install_project(cfg, proj, serials, vlist)
         for row in rows:
             color = "green" if row["build_ok"] else "red"
+            if not row["build_ok"]:
+                had_failure = True
             console.print(f"  [{color}]{row['variant']}: {row['build_msg']}[/]")
             for inst in row["installs"]:  # type: ignore[union-attr]
                 ic = "green" if inst["ok"] else "red"
+                if not inst["ok"]:
+                    had_failure = True
                 console.print(f"    → {inst['device']}: [{ic}]{'OK' if inst['ok'] else inst['msg']}[/]")
+    if had_failure:
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -256,7 +258,12 @@ def run(
         android_pids = sorted({f.project_id for f in flows if cfg.projects[f.project_id].android})
         for pid in android_pids:
             console.print(f"[cyan]Phase A Build+Install:[/] {cfg.projects[pid].name} ({', '.join(vlist)})")
-            build_and_install_project(cfg, cfg.projects[pid], [d.serial for d in target_devs], vlist)
+            rows = build_and_install_project(cfg, cfg.projects[pid], [d.serial for d in target_devs], vlist)
+            failed = [r for r in rows if not r["build_ok"]]
+            if failed:
+                for r in failed:
+                    console.print(f"  [red]BUILD FAILED ({r['variant']}): {r['build_msg']}[/]")
+                raise typer.Exit(code=1)
 
     runner = JourneyRunner(cfg)
     results: list[FlowRunResult] = []
@@ -321,6 +328,8 @@ def run(
 
     if serve:
         _serve_loop(reports_root, port)
+    elif c.get("FAIL", 0) or c.get("FALSE_GREEN", 0) or c.get("ERROR", 0):
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -431,10 +440,15 @@ def serve(
     _serve_loop(reports_root, port)
 
 
-def _serve_loop(reports_root: Path, port: int) -> None:
+def _serve_loop(reports_root: Path, port: int, open_url: str | None = None) -> None:
     httpd, url = serve_reports_lan(reports_root, host="0.0.0.0", port=port)
     console.print(f"\n[bold green]TestBench Reports live on Home Wi-Fi:[/]  [bold cyan]{url}[/]")
     console.print(f"[dim]Localhost: http://127.0.0.1:{port}/  |  Supports mobile MP4 seeking (HTTP 206)  |  Ctrl+C to stop[/]")
+    if open_url:
+        try:
+            webbrowser.open(open_url)
+        except Exception:
+            pass
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -467,7 +481,7 @@ def mobly_paired(
         ),
         encoding="utf-8",
     )
-    proc = subprocess.run(["python", str(suite), "-c", str(tb_cfg)], cwd=str(cfg.root_dir))
+    proc = subprocess.run([sys.executable, str(suite), "-c", str(tb_cfg)], cwd=str(cfg.root_dir))
     raise typer.Exit(code=proc.returncode)
 
 
