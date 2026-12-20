@@ -25,7 +25,7 @@ class AndroidWorldClient:
 
     def _discover(self) -> None:
         cfg_dir = Path.home() / ".androidworld"
-        for name in ("settings.current.json", "state.json"):
+        for name in ("state.json",):
             path = cfg_dir / name
             if not path.exists():
                 continue
