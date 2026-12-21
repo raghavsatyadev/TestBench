@@ -13,7 +13,7 @@ project_paths:
   androidworld: "AndroidWorld"
   camerabutton: "CameraButton"
   bys: "BulkYoutubeSearch"
-  scus: "SCUS/SimpleCricketUmpireScorer"
+  scus: "SCUS"
   cashbackpicker: "CashbackPicker"
   dashlink: "DashLink"
   grammarfix: "GrammarFix"

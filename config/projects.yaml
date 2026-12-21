@@ -100,7 +100,7 @@ projects:
   scus:
     name: "SimpleCricketUmpireScorer"
     archetype: cmp_full
-    path: "SCUS/SimpleCricketUmpireScorer"
+    path: "SCUS"
     gradle_dir: "."
     android:
       module: ":androidCMP"
