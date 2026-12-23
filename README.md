@@ -28,7 +28,7 @@ Help me set up TestBench: https://github.com/raghavsatyadev/TestBench.git
 
 ### Manual install
 
-Needs Windows, Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
+Needs Windows, Python 3.14 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
 git clone https://github.com/raghavsatyadev/TestBench.git
@@ -91,6 +91,7 @@ Tiers are `smoke`, `nightly` and `full_release`. Flows that wipe app data are ma
 ## Reports
 
 - Dashboard at `reports/index.html`: results by date, pass-rate trend, flaky flow watchlist, light and dark themes, and E2E Settings (when served).
+- Free up disk space with **Delete run** and **Delete date** on the dashboard (or **Delete run** inside a report). Deleted reports go to the Recycle Bin, and a date with a run in progress can't be deleted.
 - Each run keeps video, screenshots, step trace and logs for passing and failing flows, grouped by project under `reports/<date>/`.
 - JUnit XML and Allure result files.
 - MP4 seeking works from phones and tablets on the same network.
@@ -113,11 +114,17 @@ uv run tb mobly-paired -p myapp                     # desktop and phone pairing 
 
 `tb run` also takes `--build`, `--update-baselines`, `--retries`, `--serve`, `--privacy-blur` (screenshots), `--privacy-blur-video` and `--escalate-cloud`.
 
+### Exit codes
+
+- `tb run` and `tb audit` exit `0` only when at least one flow ran and none failed, errored, or were caught as false green.
+- Unknown `-p` project IDs, invalid or duplicate flow YAML, all-skipped runs, and failures all exit `1` (including after `--serve` stops).
+- `tb release-check` exits `1` if no physical phone is connected unless `--allow-no-phones` is passed.
+
 ## Privacy and safety
 
-- **The report server has no password.** `tb setup` and `tb serve` listen on all network interfaces, so anyone on the same network can watch the recordings and change E2E Settings (project paths, device entries, model names and the Ollama URL). Run it only on a network you trust, and stop it when you are done.
-- Recordings and screenshots can show personal data. Logs are redacted, but check reports before sharing them.
-- Video review runs locally. With `--escalate-cloud` and `GEMINI_API_KEY` set, disputed or failed flows also send a keyframe sheet, the last frame and the expected results to Google Gemini. `--privacy-blur` is applied after review, so those images are sent unblurred.
+- **Reports are readable on the LAN, while settings changes and deletes are local-only.** `tb setup` and `tb serve` listen on all network interfaces so phones and tablets on the same Wi-Fi can open reports and videos. Changing **E2E Settings** (`POST /api/settings/*`) and deleting reports (`POST /api/runs/delete`) are allowed only from this PC (`127.0.0.1` / `localhost`, matching `Origin` and `Host`, `application/json`), and UNC network share paths are rejected. Run it only on a network you trust, and stop it when you are done.
+- Recordings and screenshots can show personal data. Logs are redacted, and `privacy_blur` flows withhold raw UI dumps and component logs from reports and extracts, and withhold any image that fails to blur.
+- Video review runs locally, and if the local vision model is offline or unreachable when auditing is enabled, the flow fails with a clear reason (use `--no-audit-video` to skip VLM checks). With `--escalate-cloud` and `GEMINI_API_KEY` set, disputed or failed flows (including `privacy_blur` flows when `--escalate-cloud` is explicitly turned on) send a keyframe sheet, the last frame and the expected results to Google Gemini before local redaction.
 - With the default device config, physical phones are never wiped and apps are never uninstalled from them. Destructive journeys run on emulators.
 - `config/devices.yaml`, `config/auth/` (saved browser sessions), `reports/`, `baselines/` and `tmp/` are gitignored.
 

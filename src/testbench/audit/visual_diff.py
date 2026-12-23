@@ -49,7 +49,16 @@ def compare_with_baseline(
         base_img = Image.open(baseline_path).convert("RGB")
         cur_img = Image.open(current_path).convert("RGB")
         if cur_img.size != base_img.size:
-            cur_img = cur_img.resize(base_img.size, Image.Resampling.BILINEAR)
+            return VisualDiffResult(
+                status="REGRESSION",
+                diff_pct=100.0,
+                threshold_pct=flow.visual_diff_threshold_pct,
+                baseline_path=str(baseline_path),
+                message=(
+                    f"Size differs: baseline {base_img.size[0]}x{base_img.size[1]} "
+                    f"vs current {cur_img.size[0]}x{cur_img.size[1]}"
+                ),
+            )
 
         # Mask top 5% status bar (clock/battery/wifi change every minute!)
         w, h = base_img.size
@@ -77,8 +86,13 @@ def compare_with_baseline(
             baseline_path=str(baseline_path),
             diff_image_path=str(diff_out) if diff_out.exists() else None,
         )
-    except Exception:
-        return VisualDiffResult(status="SKIPPED", threshold_pct=flow.visual_diff_threshold_pct)
+    except Exception as exc:
+        return VisualDiffResult(
+            status="ERROR",
+            threshold_pct=flow.visual_diff_threshold_pct,
+            baseline_path=str(baseline_path),
+            message=f"Visual diff error: {exc}",
+        )
 
 
 def _save_side_by_side_diff(base: Image.Image, cur: Image.Image, gray_diff: Image.Image, out_path: Path) -> None:

@@ -213,7 +213,9 @@ def cluster_failures(results: list[FlowRunResult]) -> list[dict[str, Any]]:
     return sorted(clusters.values(), key=lambda c: (-c["count"], c["cluster_key"]))
 
 
-def _heuristic_diagnosis(flow: FlowSpec, result: FlowRunResult, excerpt: str) -> LaymanDiagnosis:
+def _heuristic_diagnosis(
+    flow: FlowSpec, result: FlowRunResult, excerpt: str, is_private: bool = False
+) -> LaymanDiagnosis:
     """Fast deterministic plain-English diagnosis when Ollama is offline or skipped."""
     err = (result.error_message or "").strip()
     low = (err + "\n" + excerpt).lower()
@@ -243,20 +245,29 @@ def _heuristic_diagnosis(flow: FlowSpec, result: FlowRunResult, excerpt: str) ->
         why = "Some webpage content spilled sideways past the phone screen edge, causing awkward horizontal scrolling."
         fix = "Inspect the widest element in the mobile viewport screenshot and constrain its width with CSS."
     else:
-        why = err[:280] if err else "One of the verification checks did not pass during this user journey."
+        why = (
+            "One of the verification checks did not pass during this user journey."
+            if (is_private or not err)
+            else err[:280]
+        )
         fix = "Review the attached video, final screenshot, and component logs below."
 
     comp = ", ".join(flow.component_tags[:3]) if flow.component_tags else flow.project_id
     tag = classify_triage_tag(flow, result, excerpt)
+    what_happened = (
+        f"Journey ended with status {result.final_verdict.value} (error details withheld for privacy)."
+        if is_private
+        else (err[:260] if err else f"Journey ended with status {result.final_verdict.value}.")
+    )
     return LaymanDiagnosis(
         triage_tag=tag,
         cluster_key=_cluster_key(result, tag, excerpt),
         what_user_tried=f"Run '{flow.name}' ({flow.journey} journey) on {result.device_name}.",
-        what_happened=err[:260] if err else f"Journey ended with status {result.final_verdict.value}.",
+        what_happened=what_happened,
         why_in_layman_terms=why,
         suspected_component=comp,
         suggested_fix=fix,
-        key_log_excerpt=excerpt,
+        key_log_excerpt="" if is_private else excerpt,
         model_used="rule-based-explainer",
     )
 
@@ -268,19 +279,38 @@ class LaymanExplainer:
         self.cfg = cfg
         self.use_llm = use_llm
 
-    def explain(self, flow: FlowSpec, result: FlowRunResult) -> LaymanDiagnosis | None:
+    def explain(self, flow: FlowSpec, result: FlowRunResult, redact_logs: bool = False) -> LaymanDiagnosis | None:
         if result.final_verdict not in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
             return None
-        excerpt = _read_key_log_excerpt(result.component_log_file)
+        is_private = bool(
+            redact_logs
+            or flow.privacy_blur
+            or flow.privacy_blur_video
+            or result.privacy_blurred
+            or result.video_privacy_blurred
+        )
+        excerpt = "" if is_private else _read_key_log_excerpt(result.component_log_file)
         if self.use_llm:
-            llm_diag = self._call_ollama(flow, result, excerpt)
+            llm_diag = self._call_ollama(flow, result, excerpt, is_private=is_private)
             if llm_diag:
-                llm_diag.key_log_excerpt = excerpt
+                llm_diag.key_log_excerpt = "" if is_private else excerpt
                 return llm_diag
-        return _heuristic_diagnosis(flow, result, excerpt)
+        diag = _heuristic_diagnosis(flow, result, excerpt, is_private=is_private)
+        if is_private:
+            diag.key_log_excerpt = ""
+        return diag
 
-    def _call_ollama(self, flow: FlowSpec, result: FlowRunResult, excerpt: str) -> LaymanDiagnosis | None:
+    def _call_ollama(
+        self, flow: FlowSpec, result: FlowRunResult, excerpt: str, is_private: bool = False
+    ) -> LaymanDiagnosis | None:
         url = f"{self.cfg.tools.ollama_url.rstrip('/')}/api/chat"
+        err_text = "[withheld for privacy]" if is_private else result.error_message[:600]
+        log_text = "" if is_private else excerpt[:1400]
+        video_check = (
+            result.video_audit.verdict.value
+            if is_private
+            else f"{result.video_audit.verdict.value} — {result.video_audit.summary}"
+        )
         prompt = (
             "Explain this test failure in PLAIN, SHORT, DIRECT ENGLISH for the app owner.\n"
             "STRICT RULES:\n"
@@ -291,10 +321,10 @@ class LaymanExplainer:
             f"Journey: {flow.name} ({flow.journey})\n"
             f"Device: {result.device_name}\n"
             f"Status: {result.final_verdict.value}\n"
-            f"Error: {result.error_message[:600]}\n"
-            f"Video Check: {result.video_audit.verdict.value} — {result.video_audit.summary}\n"
+            f"Error: {err_text}\n"
+            f"Video Check: {video_check}\n"
             f"Component Tags: {', '.join(flow.component_tags)}\n"
-            f"Log Snippet:\n{excerpt[:1400]}\n\n"
+            f"Log Snippet:\n{log_text}\n\n"
             "Return ONLY compact JSON:\n"
             '{"what_user_tried":"<=18 words","what_happened":"<=20 words","why_in_layman_terms":"<=25 words",'
             '"suspected_component":"short component/file name","suggested_fix":"<=22 words",'

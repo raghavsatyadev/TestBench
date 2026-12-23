@@ -10,10 +10,9 @@ from typing import Any
 
 from testbench.controllers.mobly_android import (
     SafeAndroidController,
-    _emu_cmd,
-    _git_bash,
     discover_devices,
-    ensure_headless_emulator,
+    shutdown_headless_emulator,
+    start_headless_emulator,
 )
 from testbench.drivers.build_driver import build_android_apk
 from testbench.drivers.journey_runner import JourneyRunner
@@ -74,11 +73,7 @@ def _find_emulator(cfg: BenchConfig) -> DiscoveredDevice | None:
 
 def _stop_emulator(serial: str) -> None:
     """Stop only the emulator this check started, leaving any others running."""
-    subprocess.run(
-        [_git_bash(), "-lc", f"{_emu_cmd()} down {serial}"],
-        capture_output=True,
-        timeout=60,
-    )
+    shutdown_headless_emulator(serial)
 
 
 def _install_on_phones(cfg: BenchConfig, apk: Path) -> list[dict[str, Any]]:
@@ -121,6 +116,7 @@ def run_safe_release_check(
     release_variant: str = "ProdRelease",
     avd_name: str = "P10P",
     keep_emulator: bool = False,
+    allow_no_phones: bool = False,
 ) -> dict[str, Any]:
     """Build DevDebug + release, smoke the release APK on an emulator, install on phones only on green."""
     out: dict[str, Any] = {
@@ -169,8 +165,14 @@ def run_safe_release_check(
         # 2. Headless emulator + release install
         emulator = _find_emulator(cfg)
         if emulator is None:
-            started_serial = ensure_headless_emulator(cfg, avd_name)
-            emulator = _find_emulator(cfg)
+            emu_serial, started_here = start_headless_emulator(cfg, avd_name)
+            if started_here:
+                started_serial = emu_serial
+            emulator = (
+                next((d for d in discover_devices(cfg) if d.serial == emu_serial and d.state == "device"), None)
+                if emu_serial
+                else _find_emulator(cfg)
+            )
             if emulator is None:
                 raise RuntimeError(
                     f"No phone emulator available after starting {avd_name} "
@@ -227,6 +229,8 @@ def run_safe_release_check(
         failed = [i["device"] for i in out["phone_installs"] if not i["ok"]]
         if failed:
             out["error"] = f"Smoke passed, but install failed on: {', '.join(failed)}"
+        elif not out["phone_installs"] and not allow_no_phones:
+            out["error"] = "Smoke passed, but no physical phone is connected (pass --allow-no-phones to allow)."
         else:
             out["ok"] = True
     except Exception as exc:  # any failure must still stop the emulator and produce a report
@@ -239,6 +243,31 @@ def run_safe_release_check(
                 pass
 
     finished = datetime.now()
+    report_results: list[FlowRunResult] = [
+        smoke or _error_result(project, started, out["error"] or "Release check failed.")
+    ]
+    for inst in out["phone_installs"]:
+        iv = Verdict.PASS if inst["ok"] else Verdict.ERROR
+        report_results.append(
+            FlowRunResult(
+                flow_id="release_check_install",
+                project_id=project.id,
+                project_name=project.name,
+                flow_name=f"Release APK install ({release_variant})",
+                journey="release_smoke",
+                driver=DriverKind.ANDROIDWORLD.value,
+                device_serial=str(inst["serial"]),
+                device_name=str(inst["device"]),
+                started_at=started,
+                finished_at=finished,
+                duration_sec=0.0,
+                runner_verdict=iv,
+                final_verdict=iv,
+                error_message="" if inst["ok"] else f"Install failed: {inst['msg']}",
+            )
+        )
+    if smoke and not out["phone_installs"] and not allow_no_phones and out["error"]:
+        report_results.append(_error_result(project, started, out["error"]))
     summary = SuiteRunSummary(
         run_id=run_id,
         run_date=run_date,
@@ -247,7 +276,7 @@ def run_safe_release_check(
         duration_sec=round((finished - started).total_seconds(), 2),
         tier="full_release",
         devices_seen=devices_seen,
-        results=[smoke or _error_result(project, started, out["error"] or "Release check failed.")],
+        results=report_results,
         report_dir=str(run_dir),
     )
     run_html, _ = generate_reports(reports_root, summary)

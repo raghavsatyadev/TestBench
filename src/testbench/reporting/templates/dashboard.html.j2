@@ -7,7 +7,8 @@
 <title>TestBench — E2E Verification Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;600&family=Google+Sans+Flex:opsz,wght,GRAD@10..96,400..800,-25..0&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;600&family=Google+Sans+Flex:opsz,wght,GRAD@10..96,400..800,-25..0&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+<noscript><link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;600&family=Google+Sans+Flex:opsz,wght,GRAD@10..96,400..800,-25..0&display=swap" rel="stylesheet" /></noscript>
 <style>
 {% include "design_system.css.j2" %}
 
@@ -71,6 +72,11 @@
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
 }
+.date-label { justify-content: space-between; }
+.run-item { position: relative; display: flex; }
+.run-item .run-card { flex: 1; min-width: 0; }
+.run-item .delete-btn { position: absolute; top: 8px; right: 8px; }
+.run-item:has(.delete-btn:not([hidden])) .run-card-top { padding-right: 46px; }
 .run-card {
   display: flex;
   flex-direction: column;
@@ -143,7 +149,8 @@
   border-bottom: 1px solid var(--md-outline-variant);
 }
 .tab-pill {
-  padding: 7px 14px;
+  min-height: 48px;
+  padding: 10px 16px;
   border-radius: var(--radius-pill);
   border: 1px solid transparent;
   background: transparent;
@@ -240,7 +247,7 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
       </span>
       <div style="min-width:0;">
-        <div class="brand-title">TestBench</div>
+        <h1 class="brand-title">TestBench</h1>
         <span class="brand-sub">Multi-Project E2E &amp; Video Proof Reports</span>
       </div>
     </div>
@@ -257,14 +264,20 @@
   {% set fail_tot = latest_run.counts.FAIL + latest_run.counts.ERROR %}
   {% set fg_tot = latest_run.counts.FALSE_GREEN %}
   {% set pass_tot = latest_run.counts.PASS + latest_run.counts.FLAKY %}
+  {% set skip_tot = latest_run.counts.SKIPPED | default(0) %}
+  {% set exec_tot = latest_run.total - skip_tot %}
   {% set denom = latest_run.total if latest_run.total > 0 else 1 %}
   <section class="hero-card">
     <div class="hero-top">
       <div>
-        <div class="pill {% if fail_tot == 0 and fg_tot == 0 %}pill-pass{% elif fg_tot > 0 %}pill-warn{% else %}pill-fail{% endif %}" style="margin-bottom:10px;">
-          {% if fail_tot == 0 and fg_tot == 0 %}All clear on latest run{% elif fg_tot > 0 %}{{ fg_tot }} false green caught on video{% else %}{{ fail_tot }} journey{{ '' if fail_tot == 1 else 's' }} need attention{% endif %}
+        <div class="pill {% if exec_tot == 0 %}pill-neutral{% elif fail_tot == 0 and fg_tot == 0 %}pill-pass{% elif fg_tot > 0 %}pill-warn{% else %}pill-fail{% endif %}" style="margin-bottom:10px;">
+          {% if exec_tot == 0 %}Nothing ran{% elif fail_tot == 0 and fg_tot == 0 %}All clear on latest run{% elif fg_tot > 0 %}{{ fg_tot }} false green caught on video{% else %}{{ fail_tot }} journey{{ '' if fail_tot == 1 else 's' }} need attention{% endif %}
         </div>
+        {% if exec_tot == 0 %}
+        <div class="hero-rate num">Nothing ran <span style="font-size:18px;font-weight:600;color:var(--md-on-surface-variant);">({{ skip_tot }} skipped)</span></div>
+        {% else %}
         <div class="hero-rate num">{{ latest_run.pass_pct }}% <span style="font-size:18px;font-weight:600;color:var(--md-on-surface-variant);">verified</span></div>
+        {% endif %}
         <p class="hero-summary">
           Latest run on <strong>{{ latest_run.run_date }}</strong> checked <strong>{{ latest_run.total }}</strong> isolated journey{{ '' if latest_run.total == 1 else 's' }} across <strong>{{ latest_run.projects_count }}</strong> project{{ '' if latest_run.projects_count == 1 else 's' }} in {{ latest_run.duration_sec }}s.
         </p>
@@ -381,7 +394,10 @@
 
   {% for date_key, runs in grouped.items() %}
   <section class="date-group">
-    <div class="date-label">{{ date_key }}</div>
+    <div class="date-label">
+      <span>{{ date_key }}</span>
+      <button type="button" class="btn delete-btn" data-delete-date="{{ date_key }}" data-delete-count="{{ runs | length }}" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6"/><path d="M10 11v6M14 11v6"/></svg>Delete date</button>
+    </div>
     {% if project_bundles and project_bundles.get(date_key) %}
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
       {% for pb in project_bundles.get(date_key) %}
@@ -396,15 +412,18 @@
       {% set rf = run.counts.FAIL + run.counts.ERROR %}
       {% set rfg = run.counts.FALSE_GREEN %}
       {% set rp = run.counts.PASS + run.counts.FLAKY %}
+      {% set rs = run.counts.SKIPPED | default(0) %}
+      {% set rexec = run.total - rs %}
       {% set rden = run.total if run.total > 0 else 1 %}
+      <div class="run-item">
       <a class="card run-card" href="{{ run.href }}">
         <div class="run-card-top">
           <div>
             <strong style="font-size:15px;">{{ run.run_id }}</strong>
             <div class="muted" style="font-size:12px;">{{ run.started_at }} &middot; {{ run.tier }}</div>
           </div>
-          <span class="pill {% if rf == 0 and rfg == 0 %}pill-pass{% elif rfg > 0 %}pill-warn{% else %}pill-fail{% endif %} num">
-            {{ run.pass_pct }}%
+          <span class="pill {% if rexec == 0 %}pill-neutral{% elif rf == 0 and rfg == 0 %}pill-pass{% elif rfg > 0 %}pill-warn{% else %}pill-fail{% endif %} num">
+            {% if rexec == 0 %}Nothing ran{% else %}{{ run.pass_pct }}%{% endif %}
           </span>
         </div>
         <div class="seg-bar">
@@ -413,15 +432,18 @@
           {% if rf > 0 %}<div class="seg-fail" style="width:{{ (rf * 100 / rden) | round(1) }}%"></div>{% endif %}
         </div>
         <div class="run-pills">
-          <span class="pill pill-pass num">{{ rp }} pass</span>
+          {% if rp > 0 or rexec > 0 %}<span class="pill pill-pass num">{{ rp }} pass</span>{% endif %}
           {% if rfg > 0 %}<span class="pill pill-warn num">{{ rfg }} false green</span>{% endif %}
           {% if rf > 0 %}<span class="pill pill-fail num">{{ rf }} fail</span>{% endif %}
+          {% if rs > 0 %}<span class="pill pill-neutral num">{{ rs }} skipped</span>{% endif %}
         </div>
         <div class="run-meta num">
           <span>{{ run.projects_count }} project{{ '' if run.projects_count == 1 else 's' }} &middot; {{ run.total }} journey{{ '' if run.total == 1 else 's' }}</span>
           <span>{{ run.duration_sec }}s{% if run.avg_launch_ms %} &middot; {{ run.avg_launch_ms | int }}ms launch{% endif %}</span>
         </div>
       </a>
+      <button type="button" class="btn-icon delete-btn" data-delete-date="{{ run.run_date }}" data-delete-run="{{ run.run_id }}" aria-label="Delete {{ run.run_id }}" title="Delete this run" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
+      </div>
       {% endfor %}
     </div>
   </section>
@@ -429,5 +451,6 @@
 </div>
 
 {% include "settings_drawer.html.j2" %}
+{% include "delete_dialog.html.j2" %}
 </body>
 </html>

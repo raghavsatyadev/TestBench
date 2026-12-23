@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import http.server
+import os
+import re
 import socketserver
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, expect, sync_playwright
 
 from testbench.audit.a11y_audit import audit_web_page
 from testbench.models import A11yAuditResult, FlowStep, WebConfig
@@ -25,6 +27,8 @@ class _LocalStaticServer:
         self._thread: threading.Thread | None = None
 
     def __enter__(self) -> str:
+        if not self.directory.is_dir():
+            raise FileNotFoundError(f"Static serve directory not found: {self.directory}")
         dir_str = str(self.directory)
 
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -35,7 +39,7 @@ class _LocalStaticServer:
                 pass
 
         class _ThreadedServer(socketserver.ThreadingTCPServer):
-            allow_reuse_address = True
+            allow_reuse_address = os.name != "nt"
             daemon_threads = True
             request_queue_size = 128
 
@@ -44,9 +48,10 @@ class _LocalStaticServer:
                 pass
 
         self._httpd = _ThreadedServer(("127.0.0.1", self.port), QuietHandler)
+        actual_port = int(self._httpd.server_address[1])
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
-        return f"http://127.0.0.1:{self.port}"
+        return f"http://127.0.0.1:{actual_port}"
 
     def __exit__(self, *_: Any) -> None:
         if self._httpd:
@@ -116,6 +121,19 @@ def run_web_flow(
     storage_state: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a Playwright flow, recording video, screenshots, console & failed network logs."""
+    if not steps:
+        return {
+            "ok": False,
+            "error": "Web flow has no steps to run.",
+            "stdout": "",
+            "console_logs": [],
+            "network_errors": [],
+            "screenshots": [],
+            "video_file": None,
+            "step_records": [],
+            "a11y_audit": A11yAuditResult().model_dump(),
+        }
+
     shots_dir = artifacts_dir / "screenshots"
     video_dir = artifacts_dir / "video_raw"
     shots_dir.mkdir(parents=True, exist_ok=True)
@@ -173,7 +191,9 @@ def run_web_flow(
                     if act == "goto":
                         target = step.target or "/"
                         url = target if target.startswith("http") else base_url.rstrip("/") + "/" + target.lstrip("/")
-                        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                        resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                        if resp is not None and resp.status >= 400 and not step.allow_http_error:
+                            raise AssertionError(f"Navigation to {url} returned HTTP {resp.status}")
                         try:
                             page.wait_for_load_state("networkidle", timeout=min(timeout_ms, 4000))
                         except Exception:
@@ -181,7 +201,9 @@ def run_web_flow(
                         page.wait_for_timeout(700)
                         trace_lines.append(f"Step {idx}: goto {url}")
                     elif act == "reload":
-                        page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+                        resp = page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+                        if resp is not None and resp.status >= 400 and not step.allow_http_error:
+                            raise AssertionError(f"Reload of {page.url} returned HTTP {resp.status}")
                         try:
                             page.wait_for_load_state("networkidle", timeout=min(timeout_ms, 4000))
                         except Exception:
@@ -201,10 +223,11 @@ def run_web_flow(
                         locator.wait_for(state="hidden", timeout=timeout_ms)
                         trace_lines.append(f"Step {idx}: hidden {step.target}")
                     elif act in ("assert_text", "assert_text_any"):
-                        body = page.inner_text("body")
                         needles = [n.strip() for n in (step.value or "").split("|") if n.strip()]
-                        if needles and not any(n.lower() in body.lower() for n in needles):
-                            raise AssertionError(f"Expected one of {needles} not found on page")
+                        if not needles:
+                            raise AssertionError(f"{act} requires a non-empty value")
+                        pattern = re.compile("|".join(re.escape(n) for n in needles), re.IGNORECASE)
+                        expect(page.locator("body")).to_contain_text(pattern, timeout=timeout_ms, use_inner_text=True)
                         trace_lines.append(f"Step {idx}: text matched {needles}")
                     elif act == "assert_attr":
                         loc = page.locator(step.target or "html").first
@@ -311,10 +334,14 @@ def run_web_flow(
                 if raw_vid and Path(raw_vid).exists():
                     video_path = str(raw_vid)
 
-    if web.local_serve_dir and web.local_port:
+    if web.local_serve_dir is not None and web.local_port is not None:
         serve_path = project_root / web.local_serve_dir
-        with _LocalStaticServer(serve_path, web.local_port) as local_url:
-            _execute(local_url)
+        try:
+            with _LocalStaticServer(serve_path, web.local_port) as local_url:
+                _execute(local_url)
+        except OSError as exc:
+            ok = False
+            error_msg = f"Local static server failed ({serve_path} on port {web.local_port}): {exc}"
     else:
         _execute(web.base_url)
 

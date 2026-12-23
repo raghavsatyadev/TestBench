@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,12 @@ from testbench.models import FlowRunResult, SuiteRunSummary, Verdict
 from testbench.reporting.agent_brief import build_agent_brief
 from testbench.reporting.project_extract import extract_project_reports
 from testbench.settings_store import inspect_project_paths
+
+
+def report_env() -> Environment:
+    templates_dir = Path(__file__).parent / "templates"
+    # "html.j2" matters: logs, errors and briefs are untrusted text in the run report.
+    return Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html", "html.j2"]))
 
 
 def _rel_href(target: str | None, base_dir: Path) -> str | None:
@@ -31,27 +39,50 @@ def _rel_href(target: str | None, base_dir: Path) -> str | None:
         return p.as_uri()
 
 
-def _load_previous_verdicts(reports_root: Path, current_run_id: str) -> dict[tuple[str, str, str], str]:
-    """Load the most recent prior run's (project_id, flow_id, device_serial) -> verdict map."""
-    summaries = sorted(reports_root.glob("**/summary.json"), reverse=True)
-    for s_path in summaries:
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _clean_xml(text: str) -> str:
+    return _XML_CTRL_RE.sub("", text or "")
+
+
+def _sorted_summary_files(reports_root: Path) -> list[tuple[datetime, Path, dict[str, Any]]]:
+    """Load all summary.json files sorted newest-first by their stored started_at timestamp."""
+    loaded: list[tuple[datetime, Path, dict[str, Any]]] = []
+    for s_path in reports_root.glob("**/summary.json"):
         try:
             data = json.loads(s_path.read_text(encoding="utf-8"))
-            if data.get("run_id") == current_run_id:
-                continue
-            mapping: dict[tuple[str, str, str], str] = {}
-            for r in data.get("results", []):
-                key = (str(r["project_id"]), str(r["flow_id"]), str(r["device_serial"]))
-                mapping[key] = str(r["final_verdict"])
-            return mapping
+            raw_ts = str(data.get("started_at") or data.get("finished_at") or "")
+            ts = datetime.fromisoformat(raw_ts) if raw_ts else datetime.fromtimestamp(s_path.stat().st_mtime)
+            loaded.append((ts, s_path, data))
         except Exception:
             continue
-    return {}
+    loaded.sort(key=lambda item: item[0], reverse=True)
+    return loaded
+
+
+def _load_previous_verdicts(
+    reports_root: Path,
+    current_run_id: str,
+    current_started_at: datetime | None = None,
+) -> dict[tuple[str, str, str], str]:
+    """Load the most recent prior verdict for each (project_id, flow_id, device_serial) across older runs."""
+    mapping: dict[tuple[str, str, str], str] = {}
+    for ts, _, data in _sorted_summary_files(reports_root):
+        if data.get("run_id") == current_run_id:
+            continue
+        if current_started_at is not None and ts >= current_started_at:
+            continue
+        for r in data.get("results", []):
+            key = (str(r["project_id"]), str(r["flow_id"]), str(r["device_serial"]))
+            if key not in mapping:
+                mapping[key] = str(r["final_verdict"])
+    return mapping
 
 
 def compute_regression_diffs(reports_root: Path, summary: SuiteRunSummary) -> None:
     """Compare each flow verdict against the previous run to flag NEW_FAIL / FIXED / PERSISTENT_FAIL."""
-    prev = _load_previous_verdicts(reports_root, summary.run_id)
+    prev = _load_previous_verdicts(reports_root, summary.run_id, current_started_at=summary.started_at)
     fail_set = {Verdict.FAIL.value, Verdict.FALSE_GREEN.value, Verdict.ERROR.value}
     for r in summary.results:
         key = (r.project_id, r.flow_id, r.device_serial)
@@ -140,9 +171,10 @@ def _prepare_view_rows(results: list[FlowRunResult], run_dir: Path) -> list[dict
 def export_junit_xml(summary: SuiteRunSummary, out_file: Path) -> Path:
     suite = ET.Element(
         "testsuite",
-        name=f"TestBench-{summary.run_id}",
+        name=_clean_xml(f"TestBench-{summary.run_id}"),
         tests=str(len(summary.results)),
         failures=str(summary.counts.get("FAIL", 0) + summary.counts.get("FALSE_GREEN", 0)),
+        errors=str(summary.counts.get("ERROR", 0)),
         skipped=str(summary.counts.get("SKIPPED", 0)),
         time=str(summary.duration_sec),
     )
@@ -150,16 +182,17 @@ def export_junit_xml(summary: SuiteRunSummary, out_file: Path) -> Path:
         tc = ET.SubElement(
             suite,
             "testcase",
-            classname=f"{r.project_id}.{r.journey}.{r.device_serial}",
-            name=r.flow_name,
+            classname=_clean_xml(f"{r.project_id}.{r.journey}.{r.device_serial}"),
+            name=_clean_xml(r.flow_name),
             time=str(r.duration_sec),
         )
         if r.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
-            fail_el = ET.SubElement(tc, "failure", message=r.error_message[:300] or r.final_verdict.value)
+            tag = "error" if r.final_verdict == Verdict.ERROR else "failure"
+            fail_el = ET.SubElement(tc, tag, message=_clean_xml(r.error_message[:300] or r.final_verdict.value))
             if r.diagnosis:
-                fail_el.text = f"{r.diagnosis.why_in_layman_terms}\n\n{r.diagnosis.key_log_excerpt}"
+                fail_el.text = _clean_xml(f"{r.diagnosis.why_in_layman_terms}\n\n{r.diagnosis.key_log_excerpt}")
         elif r.final_verdict == Verdict.SKIPPED:
-            ET.SubElement(tc, "skipped", message=r.error_message[:200])
+            ET.SubElement(tc, "skipped", message=_clean_xml(r.error_message[:200]))
     ET.ElementTree(suite).write(out_file, encoding="utf-8", xml_declaration=True)
     return out_file
 
@@ -183,6 +216,7 @@ def export_allure_results(summary: SuiteRunSummary, allure_dir: Path) -> Path:
             "fullName": f"{r.project_id}.{r.journey}.{r.flow_id}.{r.device_serial}",
             "status": status_map.get(r.final_verdict, "unknown"),
             "statusDetails": {
+                "flaky": r.final_verdict == Verdict.FLAKY,
                 "message": (r.diagnosis.why_in_layman_terms if r.diagnosis else r.error_message),
                 "trace": r.diagnosis.key_log_excerpt if r.diagnosis else r.error_message,
             },
@@ -212,9 +246,7 @@ def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path
     export_junit_xml(summary, run_dir / "junit.xml")
     export_allure_results(summary, run_dir / "allure-results")
 
-    templates_dir = Path(__file__).parent / "templates"
-    # "html.j2" matters: logs, errors and briefs are untrusted text in the run report.
-    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html", "html.j2"]))
+    env = report_env()
 
     rows = _prepare_view_rows(summary.results, run_dir)
     failure_clusters = cluster_failures(summary.results)
@@ -240,6 +272,7 @@ def generate_reports(reports_root: Path, summary: SuiteRunSummary) -> tuple[Path
         journeys=journeys,
         devices=devices,
         index_href=_rel_href(str(reports_root / "index.html"), run_dir) or "../../index.html",
+        can_delete_run=True,
     )
     run_html_path = run_dir / "index.html"
     run_html_path.write_text(run_html, encoding="utf-8")
@@ -258,9 +291,8 @@ def rebuild_date_index(reports_root: Path) -> Path:
     trend_points: list[dict[str, Any]] = []
     flow_history: dict[tuple[str, str, str], list[str]] = {}
 
-    for s_path in sorted(reports_root.glob("**/summary.json"), reverse=True):
+    for _, s_path, data in _sorted_summary_files(reports_root):
         try:
-            data = json.loads(s_path.read_text(encoding="utf-8"))
             run_date = str(data.get("run_date", "unknown"))
             results = data.get("results", [])
             counts: dict[str, int] = {v.value: 0 for v in Verdict}
@@ -274,8 +306,8 @@ def rebuild_date_index(reports_root: Path) -> Path:
                 fkey = (str(r.get("project_name", "")), str(r.get("flow_name", "")), str(r.get("flow_id", "")))
                 flow_history.setdefault(fkey, []).append(v)
 
-            total = max(1, len(results) - counts["SKIPPED"])
-            pass_pct = round(100.0 * (counts["PASS"] + counts["FLAKY"]) / total, 1) if results else 0.0
+            executed = len(results) - counts["SKIPPED"]
+            pass_pct = round(100.0 * (counts["PASS"] + counts["FLAKY"]) / executed, 1) if executed > 0 else 0.0
             avg_launch = round(sum(launch_vals) / len(launch_vals), 0) if launch_vals else None
             rel_link = Path(os.path.relpath(s_path.with_name("index.html"), reports_root)).as_posix()
             run_row = {
@@ -285,6 +317,7 @@ def rebuild_date_index(reports_root: Path) -> Path:
                 "duration_sec": data.get("duration_sec", 0),
                 "tier": data.get("tier", "smoke"),
                 "total": len(results),
+                "executed": executed,
                 "counts": counts,
                 "pass_pct": pass_pct,
                 "avg_launch_ms": avg_launch,
@@ -363,16 +396,14 @@ def rebuild_date_index(reports_root: Path) -> Path:
         except Exception:
             continue
 
-    templates_dir = Path(__file__).parent / "templates"
-    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]))
-    html = env.get_template("dashboard.html.j2").render(
+    html = report_env().get_template("dashboard.html.j2").render(
         grouped=sorted_grouped,
         project_bundles=project_bundles,
         latest_run=trend_points[0] if trend_points else None,
         total_runs=len(trend_points),
         chart_pts=chart_pts,
         flaky_flows=flaky_flows[:12],
-        settings_snapshot_json=json.dumps(settings_snapshot, ensure_ascii=False),
+        settings_snapshot=settings_snapshot,
     )
     out = reports_root / "index.html"
     out.write_text(html, encoding="utf-8")

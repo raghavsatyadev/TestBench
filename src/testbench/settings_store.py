@@ -3,12 +3,43 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+def _normalize_ollama_url(raw: str | None) -> str:
+    val = (raw or "").strip() or "http://127.0.0.1:11434"
+    if not val.startswith(("http://", "https://")):
+        val = "http://" + val
+    return val
+
+
+def _is_unc_path(raw: str) -> bool:
+    s = (raw or "").strip().replace("\\", "/")
+    return s.startswith("//")
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def project_paths_file(root: Path) -> Path:
@@ -76,7 +107,7 @@ def bootstrap_local_config(root: Path) -> dict[str, Any]:
                 continue
             key = f"phone_{idx}"
             devices_block[key] = {
-                "serial_match": serial,
+                "serial_match": re.escape(serial),
                 "display_name": f"{model} ({serial[:10]})",
                 "role": "physical",
                 "allow_destructive": False,
@@ -97,7 +128,8 @@ def bootstrap_local_config(root: Path) -> dict[str, Any]:
                 "ffmpeg": _detect_tool("ffmpeg", "ffmpeg"),
                 "maestro": _detect_tool("maestro", "maestro"),
                 "cua_driver": _detect_tool("cua-driver", "cua-driver"),
-                "ollama_url": os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"),
+                "artemis_dir": "",
+                "ollama_url": _normalize_ollama_url(os.environ.get("OLLAMA_HOST")),
                 "vision_model": "qwen3-vl-artemis:8b",
                 "explainer_model": "nimble:latest",
                 "fallback_explainer_model": "qwen4:latest",
@@ -105,8 +137,7 @@ def bootstrap_local_config(root: Path) -> dict[str, Any]:
             "ignored_serial_patterns": [],
             "devices": devices_block,
         }
-        dev_path.parent.mkdir(parents=True, exist_ok=True)
-        dev_path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        _atomic_write_text(dev_path, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
         created.append(str(dev_path))
 
     paths_file = project_paths_file(root)
@@ -120,7 +151,7 @@ def bootstrap_local_config(root: Path) -> dict[str, Any]:
             "project_paths": mapping,
             "custom_projects": {},
         }
-        paths_file.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        _atomic_write_text(paths_file, yaml.safe_dump(payload, sort_keys=False, allow_unicode=True))
         created.append(str(paths_file))
 
     return {"created": created, "devices_file": str(dev_path), "project_paths_file": str(paths_file)}
@@ -179,6 +210,8 @@ def save_project_paths(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
 
     existing = read_project_paths_override(root)
     ws = str(payload.get("workspace_root") or existing.get("workspace_root") or root.parent.resolve()).strip()
+    if _is_unc_path(ws):
+        raise ValueError("UNC network paths are not allowed for workspace_root.")
 
     incoming_paths = payload.get("project_paths") or {}
     clean_paths: dict[str, str] = dict(existing.get("project_paths") or {})
@@ -186,6 +219,8 @@ def save_project_paths(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
         for pid, val in incoming_paths.items():
             key = str(pid).strip()
             v = str(val).strip()
+            if _is_unc_path(v):
+                raise ValueError(f"UNC network paths are not allowed for project '{key}'.")
             if key and v:
                 clean_paths[key] = v
 
@@ -194,6 +229,8 @@ def save_project_paths(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
     if isinstance(new_proj, dict) and str(new_proj.get("id", "")).strip():
         npid = str(new_proj["id"]).strip().lower().replace(" ", "-")
         npath = str(new_proj.get("path") or npid).strip()
+        if _is_unc_path(npath):
+            raise ValueError("UNC network paths are not allowed for custom projects.")
         nname = str(new_proj.get("name") or npid).strip()
         narchetype = str(new_proj.get("archetype") or "cmp_full").strip()
         custom_projects[npid] = {
@@ -237,8 +274,7 @@ def save_project_paths(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
         "custom_projects": custom_projects,
     }
     pfile = project_paths_file(root)
-    pfile.parent.mkdir(parents=True, exist_ok=True)
-    pfile.write_text(yaml.safe_dump(out, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    _atomic_write_text(pfile, yaml.safe_dump(out, sort_keys=False, allow_unicode=True))
 
     cfg = load_config(root)
     return inspect_project_paths(cfg)
@@ -254,13 +290,15 @@ def inspect_devices_settings(root: Path) -> dict[str, Any]:
     devices = raw.get("devices") or {}
     adb_bin = str(tools.get("adb") or "adb")
     connected = [{"serial": s, "model": m} for s, m in _detect_adb_serials(adb_bin)]
+    fallback_model = str(tools.get("fallback_explainer_model") or tools.get("fast_explainer_model") or "qwen4:latest")
     return {
         "config_file": str(dev_path),
         "tools": {
-            "ollama_url": str(tools.get("ollama_url") or "http://127.0.0.1:11434"),
+            "artemis_dir": str(tools.get("artemis_dir") or ""),
+            "ollama_url": _normalize_ollama_url(str(tools.get("ollama_url") or "")),
             "vision_model": str(tools.get("vision_model") or "qwen3-vl-artemis:8b"),
-            "explainer_model": str(tools.get("explainer_model") or "qwen4:latest"),
-            "fast_explainer_model": str(tools.get("fast_explainer_model") or "nimble:latest"),
+            "explainer_model": str(tools.get("explainer_model") or "nimble:latest"),
+            "fast_explainer_model": fallback_model,
         },
         "devices": [
             {
@@ -286,10 +324,19 @@ def save_devices_settings(root: Path, payload: dict[str, Any]) -> dict[str, Any]
 
     if isinstance(payload.get("tools"), dict):
         tools = dict(raw.get("tools") or {})
-        for key in ("ollama_url", "vision_model", "explainer_model", "fast_explainer_model"):
+        for key in ("ollama_url", "vision_model", "explainer_model"):
             val = payload["tools"].get(key)
             if isinstance(val, str) and val.strip():
-                tools[key] = val.strip()
+                tools[key] = _normalize_ollama_url(val) if key == "ollama_url" else val.strip()
+        fb_val = payload["tools"].get("fallback_explainer_model") or payload["tools"].get("fast_explainer_model")
+        if isinstance(fb_val, str) and fb_val.strip():
+            tools["fallback_explainer_model"] = fb_val.strip()
+            tools.pop("fast_explainer_model", None)
+        if "artemis_dir" in payload["tools"] and isinstance(payload["tools"].get("artemis_dir"), str):
+            art_val = payload["tools"]["artemis_dir"].strip()
+            if art_val and _is_unc_path(art_val):
+                raise ValueError("UNC network paths are not allowed for artemis_dir.")
+            tools["artemis_dir"] = art_val
         raw["tools"] = tools
 
     if isinstance(payload.get("devices"), list):
@@ -311,5 +358,5 @@ def save_devices_settings(root: Path, payload: dict[str, Any]) -> dict[str, Any]
         if updated_devs:
             raw["devices"] = updated_devs
 
-    dev_path.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    _atomic_write_text(dev_path, yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
     return inspect_devices_settings(root)

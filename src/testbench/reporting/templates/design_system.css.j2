@@ -116,6 +116,17 @@ a { color: var(--md-primary); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre, .mono { font-family: var(--font-mono); }
 .num { font-variant-numeric: tabular-nums; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 .page-shell {
   width: 100%;
@@ -155,6 +166,7 @@ code, pre, .mono { font-family: var(--font-mono); }
   flex-shrink: 0;
 }
 .brand-title {
+  margin: 0;
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -175,14 +187,15 @@ code, pre, .mono { font-family: var(--font-mono); }
   flex-shrink: 0;
 }
 
-/* M3 Expressive Buttons & Chips */
+/* M3 Expressive Buttons & Chips (48px minimum touch targets) */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 40px;
-  padding: 0 16px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 18px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--md-outline-variant);
   background: var(--md-surface-container);
@@ -209,8 +222,10 @@ code, pre, .mono { font-family: var(--font-mono); }
   border-color: transparent;
 }
 .btn-icon {
-  width: 40px;
-  height: 40px;
+  min-width: 48px;
+  min-height: 48px;
+  width: 48px;
+  height: 48px;
   padding: 0;
   border-radius: var(--radius-pill);
   background: var(--md-surface-container);
@@ -263,7 +278,7 @@ code, pre, .mono { font-family: var(--font-mono); }
 /* KPI Grid */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
   gap: 12px;
   margin-bottom: 18px;
 }
@@ -277,6 +292,7 @@ code, pre, .mono { font-family: var(--font-mono); }
 .kpi-tile.fail { background: var(--st-fail-bg); color: var(--st-fail-fg); }
 .kpi-tile.warn { background: var(--st-warn-bg); color: var(--st-warn-fg); }
 .kpi-tile.info { background: var(--st-info-bg); color: var(--st-info-fg); }
+.kpi-tile.neutral { background: var(--md-surface-high); color: var(--md-on-surface); }
 .kpi-label { font-size: 12px; font-weight: 600; opacity: 0.86; }
 .kpi-val {
   font-size: clamp(26px, 4vw, 34px);

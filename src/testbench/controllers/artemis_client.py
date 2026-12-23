@@ -3,18 +3,39 @@
 from __future__ import annotations
 
 import json
-import subprocess
+import os
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from testbench.proc_util import run_with_timeout
+
+
+def resolve_artemis_root(workspace_root: Path, artemis_dir: str | Path | None = None) -> Path:
+    """Resolve Artemis directory from explicit setting, with sensible fallbacks."""
+    raw = str(artemis_dir or "").strip()
+    if raw:
+        expanded = os.path.expandvars(raw).replace("${WORKSPACE_ROOT}", str(workspace_root))
+        p = Path(expanded)
+        return p if p.is_absolute() else (workspace_root / p).resolve()
+
+    candidates = (
+        workspace_root / "artemis",
+        workspace_root.parent / "Support" / "artemis",
+        workspace_root / "Support" / "artemis",
+    )
+    for cand in candidates:
+        if cand.exists():
+            return cand.resolve()
+    return workspace_root / "artemis"
+
 
 class ArtemisBridge:
     """Talks to the local Artemis admin server or invokes Artemis CLI as a fallback."""
 
-    def __init__(self, workspace_root: Path) -> None:
-        self.artemis_root = workspace_root / "artemis"
+    def __init__(self, workspace_root: Path, artemis_dir: str | Path | None = None) -> None:
+        self.artemis_root = resolve_artemis_root(workspace_root, artemis_dir)
         self.server_url: str | None = None
         self._discover()
 
@@ -49,20 +70,18 @@ class ArtemisBridge:
 
         cmd = [str(venv_py), "-m", "artemis", "--device", serial, "--task", goal]
         try:
-            proc = subprocess.run(
+            rc, stdout, stderr, timed_out = run_with_timeout(
                 cmd,
-                cwd=str(self.artemis_root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout_sec,
+                cwd=self.artemis_root,
+                timeout_sec=timeout_sec,
             )
-            ok = proc.returncode == 0
-            return {
-                "ok": ok,
-                "error": "" if ok else (proc.stderr or proc.stdout or "Artemis task failed")[-800:],
-                "stdout": (proc.stdout or "")[-4000:],
-            }
-        except subprocess.TimeoutExpired:
+        except OSError as exc:
+            return {"ok": False, "error": f"Failed to launch Artemis: {exc}", "stdout": ""}
+        if timed_out:
             return {"ok": False, "error": f"Artemis task timed out after {timeout_sec}s", "stdout": ""}
+        ok = rc == 0
+        return {
+            "ok": ok,
+            "error": "" if ok else (stderr or stdout or "Artemis task failed")[-800:],
+            "stdout": (stdout or "")[-4000:],
+        }

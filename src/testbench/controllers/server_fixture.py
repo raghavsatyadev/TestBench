@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import collections
+import os
+import socket
 import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
 from testbench.models import ProjectConfig
+from testbench.proc_util import kill_process_tree
 from testbench.settings_store import resolve_project_dir
 
 
@@ -51,11 +55,25 @@ class ManagedServer:
 
     def stop(self) -> None:
         if self.proc.poll() is None:
+            kill_process_tree(self.proc.pid)
             try:
-                self.proc.terminate()
                 self.proc.wait(timeout=5)
             except Exception:
-                self.proc.kill()
+                try:
+                    self.proc.kill()
+                except Exception:
+                    pass
+
+
+def _port_is_open(url: str) -> bool:
+    parsed = urlparse(url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            return True
+    except OSError:
+        return False
 
 
 class ServerFixtureManager:
@@ -67,9 +85,9 @@ class ServerFixtureManager:
 
     def probe_http(self, url: str, ignore_https: bool = True, timeout: float = 2.5) -> bool:
         try:
-            with httpx.Client(verify=not ignore_https, timeout=timeout) as client:
+            with httpx.Client(verify=not ignore_https, timeout=timeout, follow_redirects=True) as client:
                 r = client.get(url)
-                return r.status_code < 500
+                return r.status_code < 400
         except Exception:
             return False
 
@@ -78,24 +96,38 @@ class ServerFixtureManager:
         web = project.web
         if not web or not web.server_cmd:
             return True, "no server_cmd required"
-        if self.probe_http(web.base_url, ignore_https=web.ignore_https_errors):
-            return True, f"Reused running server at {web.base_url}"
 
-        if project.id in self._servers and self._servers[project.id].proc.poll() is None:
+        existing = self._servers.get(project.id)
+        if existing is not None and existing.proc.poll() is None:
             if self.probe_http(web.base_url, ignore_https=web.ignore_https_errors):
                 return True, f"Managed server ready at {web.base_url}"
 
+        if _port_is_open(web.base_url):
+            if web.reuse:
+                if self.probe_http(web.base_url, ignore_https=web.ignore_https_errors):
+                    return True, f"Reused running server at {web.base_url}"
+                return False, f"Existing server at {web.base_url} returned HTTP >= 400."
+            return False, f"Port for {web.base_url} is already in use by another process (set web.reuse: true to reuse)."
+
+        if existing is not None:
+            existing.stop()
+            self._servers.pop(project.id, None)
+
         cwd = resolve_project_dir(self.workspace_root, project.path)
-        proc = subprocess.Popen(
-            web.server_cmd,
-            cwd=str(cwd),
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        popen_kw: dict[str, object] = {
+            "cwd": str(cwd),
+            "shell": True,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        if os.name == "nt":
+            popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            popen_kw["start_new_session"] = True
+        proc = subprocess.Popen(web.server_cmd, **popen_kw)  # type: ignore[arg-type]
         managed = ManagedServer(project.id, proc)
         self._servers[project.id] = managed
 
@@ -103,10 +135,13 @@ class ServerFixtureManager:
         while time.time() < deadline:
             if proc.poll() is not None:
                 err_tail = "\n".join(managed.read_since(0)[-10:])
+                self._servers.pop(project.id, None)
                 return False, f"Server '{web.server_cmd}' exited early:\n{err_tail}"
             if self.probe_http(web.base_url, ignore_https=web.ignore_https_errors):
                 return True, f"Started supervised server '{web.server_cmd}' at {web.base_url}"
             time.sleep(0.8)
+        managed.stop()
+        self._servers.pop(project.id, None)
         return False, f"Timed out waiting for {web.base_url} after launching '{web.server_cmd}'"
 
     def mark_start(self, project_id: str) -> int:

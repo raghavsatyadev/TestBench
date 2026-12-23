@@ -113,16 +113,36 @@ class IndependentVideoAuditor:
             vlm_audit.findings.extend(blank_findings)
             if blank_findings and vlm_audit.verdict == VideoVerdict.VERIFIED:
                 vlm_audit.verdict = VideoVerdict.DISPUTED
+            # Cloud escalation is opt-in (--escalate-cloud); allowed for privacy_blur flows only when user opted in
             if self.escalate_cloud and vlm_audit.verdict in (VideoVerdict.DISPUTED, VideoVerdict.FAILED):
                 cloud = self._call_cloud_gemini_vision(flow, frames, sheet)
                 if cloud is not None:
                     cloud.keyframes = kf_paths
                     cloud.contact_sheet = sheet_str
+                    cloud.findings.extend(blank_findings)
+                    if blank_findings and cloud.verdict == VideoVerdict.VERIFIED:
+                        cloud.verdict = VideoVerdict.DISPUTED
                     cloud.escalated_cloud = True
                     return cloud
             return vlm_audit
 
-        # Deterministic visual fallback when Ollama is unavailable or --no-vlm is passed
+        # When VLM audit is enabled, an offline/unreachable model must FAIL the test with a clear reason
+        if self.use_vlm:
+            return VideoAuditResult(
+                verdict=VideoVerdict.FAILED,
+                model_used=f"offline:{self.cfg.tools.vision_model}",
+                confidence=0.0,
+                summary=(
+                    f"Video audit failed: local model '{self.cfg.tools.vision_model}' is offline or "
+                    f"unreachable at {self.cfg.tools.ollama_url}."
+                ),
+                missed_expectations=list(flow.visual_expectations),
+                findings=blank_findings,
+                keyframes=kf_paths,
+                contact_sheet=sheet_str,
+            )
+
+        # Deterministic visual fallback when --no-audit-video (--no-vlm) is explicitly passed
         if len(blank_findings) >= len(frames):
             return VideoAuditResult(
                 verdict=VideoVerdict.FAILED,
@@ -145,11 +165,11 @@ class IndependentVideoAuditor:
                 contact_sheet=sheet_str,
             )
         return VideoAuditResult(
-            verdict=VideoVerdict.VERIFIED,
+            verdict=VideoVerdict.SKIPPED,
             model_used="deterministic-frame-check",
-            confidence=0.70,
-            summary=f"Extracted {len(frames)} non-blank rendered frames across the journey (VLM skipped/offline).",
-            matched_expectations=list(flow.visual_expectations),
+            confidence=0.0,
+            summary=f"Not verified (VLM skipped); extracted {len(frames)} non-blank frames.",
+            matched_expectations=[],
             keyframes=kf_paths,
             contact_sheet=sheet_str,
         )
@@ -206,7 +226,14 @@ class IndependentVideoAuditor:
             if not parsed:
                 return None
             raw_v = str(parsed.get("verdict", "DISPUTED")).upper()
-            verdict = VideoVerdict(raw_v) if raw_v in VideoVerdict._value2member_map_ else VideoVerdict.DISPUTED
+            verdict = (
+                VideoVerdict(raw_v)
+                if raw_v in ("VERIFIED", "DISPUTED", "FAILED")
+                else VideoVerdict.DISPUTED
+            )
+            missed = [str(x) for x in parsed.get("missed_expectations", []) if str(x).strip()]
+            if verdict == VideoVerdict.VERIFIED and missed:
+                verdict = VideoVerdict.DISPUTED
             findings = [
                 VideoFinding(
                     timestamp_sec=f.get("timestamp_sec"),
@@ -221,8 +248,8 @@ class IndependentVideoAuditor:
                 model_used=model,
                 confidence=float(parsed.get("confidence", 0.75)),
                 summary=str(parsed.get("summary", "")),
-                matched_expectations=[str(x) for x in parsed.get("matched_expectations", [])],
-                missed_expectations=[str(x) for x in parsed.get("missed_expectations", [])],
+                matched_expectations=[str(x) for x in parsed.get("matched_expectations", []) if str(x).strip()],
+                missed_expectations=missed,
                 findings=findings,
             )
         except Exception:
@@ -255,9 +282,11 @@ class IndependentVideoAuditor:
                 )
             }
         )
+        mime_map = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
         for p in ([sheet] if sheet and sheet.exists() else []) + ([frames[-1][1]] if frames else []):
+            mime = mime_map.get(p.suffix.lower(), "image/jpeg")
             parts.append(
-                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(p.read_bytes()).decode("ascii")}}
+                {"inline_data": {"mime_type": mime, "data": base64.b64encode(p.read_bytes()).decode("ascii")}}
             )
 
         try:
@@ -274,7 +303,14 @@ class IndependentVideoAuditor:
             if not parsed:
                 return None
             raw_v = str(parsed.get("verdict", "DISPUTED")).upper()
-            verdict = VideoVerdict(raw_v) if raw_v in VideoVerdict._value2member_map_ else VideoVerdict.DISPUTED
+            verdict = (
+                VideoVerdict(raw_v)
+                if raw_v in ("VERIFIED", "DISPUTED", "FAILED")
+                else VideoVerdict.DISPUTED
+            )
+            missed = [str(x) for x in parsed.get("missed_expectations", []) if str(x).strip()]
+            if verdict == VideoVerdict.VERIFIED and missed:
+                verdict = VideoVerdict.DISPUTED
             findings = [
                 VideoFinding(
                     timestamp_sec=f.get("timestamp_sec"),
@@ -289,8 +325,8 @@ class IndependentVideoAuditor:
                 model_used=f"cloud:{model}",
                 confidence=float(parsed.get("confidence", 0.85)),
                 summary=str(parsed.get("summary", "")),
-                matched_expectations=[str(x) for x in parsed.get("matched_expectations", [])],
-                missed_expectations=[str(x) for x in parsed.get("missed_expectations", [])],
+                matched_expectations=[str(x) for x in parsed.get("matched_expectations", []) if str(x).strip()],
+                missed_expectations=missed,
                 findings=findings,
                 escalated_cloud=True,
             )
@@ -299,8 +335,16 @@ class IndependentVideoAuditor:
 
 
 def apply_independent_verdict(result: FlowRunResult, audit: VideoAuditResult) -> FlowRunResult:
-    """Combine runner verdict with independent video proof to flag FALSE_GREEN catches."""
+    """Combine runner verdict with independent video proof to flag FALSE_GREEN catches or offline-model FAILs."""
     result.video_audit = audit
+    if audit.verdict == VideoVerdict.FAILED and audit.model_used.startswith("offline:"):
+        if result.final_verdict in (Verdict.PASS, Verdict.FLAKY):
+            result.final_verdict = Verdict.FAIL
+            result.error_message = (
+                (result.error_message + "\n" if result.error_message else "")
+                + f"[VIDEO AUDIT FAILED] {audit.summary}"
+            )
+        return result
     has_blocking_dispute = audit.verdict == VideoVerdict.DISPUTED and (
         bool(audit.missed_expectations) or any(f.severity == "error" for f in audit.findings)
     )

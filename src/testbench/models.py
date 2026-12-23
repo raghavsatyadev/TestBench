@@ -7,7 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Verdict(str, Enum):
@@ -76,6 +76,7 @@ class WebConfig(BaseModel):
     ignore_https_errors: bool = False
     requires_login: bool = False
     keep_running: bool = False
+    reuse: bool = False
 
 
 class ProjectConfig(BaseModel):
@@ -123,6 +124,8 @@ class DiscoveredDevice(BaseModel):
 
 
 class FlowStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     action: str
     target: str | None = None
     value: str | None = None
@@ -130,9 +133,25 @@ class FlowStep(BaseModel):
     screenshot: bool = True
     showcase: bool = False
     note: str = ""
+    allow_http_error: bool = False
+
+    @model_validator(mode="after")
+    def _validate_step(self) -> FlowStep:
+        act = (self.action or "").strip().lower()
+        if not act:
+            raise ValueError("Step 'action' must not be empty.")
+        if act in ("assert_ui_text", "wait_for_ui_text", "assert_ui_not_text", "assert_text", "assert_text_any"):
+            if not (self.value or "").strip():
+                raise ValueError(f"Step '{self.action}' requires a non-empty 'value'.")
+        elif act == "scroll_to_text":
+            if not (self.target or self.value or "").strip():
+                raise ValueError("Step 'scroll_to_text' requires 'target' or 'value'.")
+        return self
 
 
 class FlowSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     project_id: str
     name: str
@@ -157,6 +176,7 @@ class FlowSpec(BaseModel):
         ]
     )
     timeout_sec: int = 180
+    viewport: Literal["desktop", "mobile"] | None = None
     privacy_blur: bool = False
     privacy_blur_video: bool = False
     showcase: bool = False
@@ -164,6 +184,19 @@ class FlowSpec(BaseModel):
     storage_state: str | None = None  # web only: saved sign-in from `tb web-login`
     visual_diff_threshold_pct: float = 8.0
     source_file: str = ""
+
+    @model_validator(mode="after")
+    def _validate_driver_fields(self) -> FlowSpec:
+        if self.driver == DriverKind.STATIC_CMD and not (self.command or "").strip():
+            raise ValueError(f"Flow '{self.id}' (static_cmd) requires a non-empty 'command'.")
+        if self.driver == DriverKind.MAESTRO and not (self.maestro_flow or "").strip():
+            raise ValueError(f"Flow '{self.id}' (maestro) requires a non-empty 'maestro_flow'.")
+        if self.driver == DriverKind.ARTEMIS and not (self.artemis_goal or "").strip():
+            raise ValueError(f"Flow '{self.id}' (artemis) requires a non-empty 'artemis_goal'.")
+        if self.driver in (DriverKind.ANDROIDWORLD, DriverKind.DESKTOP_CUA, DriverKind.WEB_PLAYWRIGHT):
+            if not self.steps:
+                raise ValueError(f"Flow '{self.id}' ({self.driver.value}) requires at least one entry in 'steps'.")
+        return self
 
 
 class VideoFinding(BaseModel):
@@ -186,11 +219,12 @@ class VideoAuditResult(BaseModel):
 
 
 class VisualDiffResult(BaseModel):
-    status: Literal["MATCH", "REGRESSION", "BASELINE_CREATED", "NO_BASELINE", "SKIPPED"] = "SKIPPED"
+    status: Literal["MATCH", "REGRESSION", "BASELINE_CREATED", "NO_BASELINE", "SKIPPED", "ERROR"] = "SKIPPED"
     diff_pct: float = 0.0
     threshold_pct: float = 8.0
     baseline_path: str | None = None
     diff_image_path: str | None = None
+    message: str = ""
 
 
 class ArtifactAuditResult(BaseModel):
@@ -332,6 +366,7 @@ class ToolPaths(BaseModel):
     adb: str = "adb"
     maestro: str = "maestro"
     cua_driver: str = "cua-driver"
+    artemis_dir: str = ""
     ollama_url: str = "http://127.0.0.1:11434"
     vision_model: str = "qwen3-vl-artemis:8b"
     explainer_model: str = "nimble:latest"

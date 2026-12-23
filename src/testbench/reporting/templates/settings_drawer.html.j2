@@ -12,8 +12,8 @@
     </div>
 
     <div class="modal-tabs" role="tablist">
-      <button type="button" class="tab-pill active" data-settings-tab="paths">Project Folders</button>
-      <button type="button" class="tab-pill" data-settings-tab="devices">Devices &amp; Local AI</button>
+      <button type="button" class="tab-pill active" role="tab" aria-selected="true" data-settings-tab="paths">Project Folders</button>
+      <button type="button" class="tab-pill" role="tab" aria-selected="false" data-settings-tab="devices">Devices &amp; Local AI</button>
     </div>
 
     <div id="settings-banner" class="settings-banner" hidden></div>
@@ -99,7 +99,7 @@
 
 <script>
 (function () {
-  const INITIAL_PATHS = {{ settings_snapshot_json | safe }};
+  const INITIAL_PATHS = {{ settings_snapshot | tojson }};
   const backdrop = document.getElementById("settings-backdrop");
   const openBtn = document.getElementById("open-settings-btn");
   const closeBtn = document.getElementById("settings-close");
@@ -174,12 +174,12 @@
       row.dataset.devId = d.id;
       row.innerHTML = `
         <div class="path-row-top">
-          <strong style="font-size:14px;">${d.display_name}</strong>
-          <span class="pill pill-info">${d.role}</span>
+          <strong style="font-size:14px;">${escHtml(d.display_name)}</strong>
+          <span class="pill pill-info">${escHtml(d.role)}</span>
         </div>
         <div class="field-grid-2" style="margin-top:6px;">
-          <input class="text-input dev-name" type="text" value="${(d.display_name || "").replace(/"/g, "&quot;")}" placeholder="Display name" ${liveMode ? "" : "readonly"} />
-          <input class="text-input mono dev-serial" type="text" value="${(d.serial_match || "").replace(/"/g, "&quot;")}" placeholder="Serial / prefix" ${liveMode ? "" : "readonly"} />
+          <input class="text-input dev-name" type="text" value="${escHtml(d.display_name || "")}" placeholder="Display name" ${liveMode ? "" : "readonly"} />
+          <input class="text-input mono dev-serial" type="text" value="${escHtml(d.serial_match || "")}" placeholder="Serial / prefix" ${liveMode ? "" : "readonly"} />
         </div>
         <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px;">
           <label style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" class="dev-keep" ${d.keep_logged_in ? "checked" : ""} ${liveMode ? "" : "disabled"} /> Keep logged in</label>
@@ -218,16 +218,28 @@
   };
 
   let settingsPushed = false;
+  let lastFocused = null;
+  const dialogSheet = backdrop.querySelector(".modal-sheet");
+  const getFocusable = () => Array.from(
+    dialogSheet.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')
+  ).filter((el) => el.offsetParent !== null);
+
   const hideModalDom = () => {
     backdrop.hidden = true;
     document.body.style.overflow = "";
+    if (lastFocused && typeof lastFocused.focus === "function") {
+      try { lastFocused.focus(); } catch (e) {}
+    }
+    lastFocused = null;
   };
   const openModal = () => {
+    lastFocused = document.activeElement;
     backdrop.hidden = false;
     document.body.style.overflow = "hidden";
     if (!settingsPushed) {
       try { history.pushState({ tbSettings: true }, ""); settingsPushed = true; } catch (e) {}
     }
+    if (closeBtn) closeBtn.focus();
     fetchLive();
   };
   const closeModal = () => {
@@ -248,13 +260,36 @@
   if (openBtn) openBtn.addEventListener("click", openModal);
   if (closeBtn) closeBtn.addEventListener("click", closeModal);
   backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !backdrop.hidden) closeModal(); });
+  document.addEventListener("keydown", (e) => {
+    if (backdrop.hidden) return;
+    if (e.key === "Escape") { closeModal(); return; }
+    if (e.key === "Tab") {
+      const items = getFocusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!dialogSheet.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
   filterEl.addEventListener("input", renderPaths);
 
   document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       activeTab = btn.dataset.settingsTab;
-      document.querySelectorAll("[data-settings-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("[data-settings-tab]").forEach((b) => {
+        const isCurrent = b === btn;
+        b.classList.toggle("active", isCurrent);
+        b.setAttribute("aria-selected", isCurrent ? "true" : "false");
+      });
       document.querySelectorAll("[data-settings-pane]").forEach((p) => { p.hidden = p.dataset.settingsPane !== activeTab; });
       resetBtn.hidden = activeTab !== "paths";
       if (activeTab === "devices") renderDevices();

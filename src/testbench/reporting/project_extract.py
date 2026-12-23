@@ -80,6 +80,144 @@ def _write_trace_txt(res: FlowRunResult, out_file: Path) -> None:
     out_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def project_flow_dir(proj_dir: Path, res: FlowRunResult) -> Path:
+    safe_dev = re.sub(r"[^A-Za-z0-9_-]+", "_", res.device_serial or "host").strip("_") or "host"
+    return proj_dir / f"{_safe_folder_name(res.flow_id)}__{safe_dev}"
+
+
+def render_project_page(
+    proj_dir: Path,
+    proj_name: str,
+    all_proj_results: list[FlowRunResult],
+    new_keys: set[tuple[str, str]],
+    summary: SuiteRunSummary,
+    env: Environment,
+) -> dict[str, int]:
+    """Write one project's page and summary; media is copied only for `new_keys`. Returns the verdict counts."""
+    rows: list[dict[str, Any]] = []
+    counts: dict[str, int] = {v.value: 0 for v in Verdict}
+    for res in all_proj_results:
+        counts[res.final_verdict.value] = counts.get(res.final_verdict.value, 0) + 1
+        flow_dir = project_flow_dir(proj_dir, res)
+        is_fresh = (res.flow_id, res.device_serial) in new_keys
+        if is_fresh:
+            if flow_dir.exists():
+                shutil.rmtree(flow_dir, ignore_errors=True)
+            flow_dir.mkdir(parents=True, exist_ok=True)
+            vid_dst = _copy_if_exists(res.video_file, flow_dir / "recording.mp4")
+            is_private = bool(res.privacy_blurred or res.video_privacy_blurred)
+            log_dst = None if is_private else _copy_if_exists(res.component_log_file, flow_dir / "component.log")
+            ui_dst = None if is_private else _copy_if_exists(res.ui_dump_file, flow_dir / "ui_dump.xml")
+            contact_dst = _copy_if_exists(
+                res.video_audit.contact_sheet, flow_dir / "screenshots" / "contact_sheet.png"
+            )
+            diff_dst = _copy_if_exists(
+                res.visual_diff.diff_image_path, flow_dir / "screenshots" / "visual_diff.png"
+            )
+            trace_dst = flow_dir / "runner_trace.txt"
+            _write_trace_txt(res, trace_dst)
+            shot_hrefs: list[str] = []
+            for idx, s_path in enumerate(res.screenshots, start=1):
+                sp = Path(s_path)
+                dst = _copy_if_exists(s_path, flow_dir / "screenshots" / f"{idx:02d}_{sp.name}")
+                if dst:
+                    shot_hrefs.append(dst.relative_to(proj_dir).as_posix())
+        else:
+            vid_dst = (flow_dir / "recording.mp4") if (flow_dir / "recording.mp4").is_file() else None
+            log_dst = (flow_dir / "component.log") if (flow_dir / "component.log").is_file() else None
+            ui_dst = (flow_dir / "ui_dump.xml") if (flow_dir / "ui_dump.xml").is_file() else None
+            contact_dst = (
+                (flow_dir / "screenshots" / "contact_sheet.png")
+                if (flow_dir / "screenshots" / "contact_sheet.png").is_file()
+                else None
+            )
+            diff_dst = (
+                (flow_dir / "screenshots" / "visual_diff.png")
+                if (flow_dir / "screenshots" / "visual_diff.png").is_file()
+                else None
+            )
+            trace_dst = flow_dir / "runner_trace.txt"
+            shots_folder = flow_dir / "screenshots"
+            shot_hrefs = (
+                [
+                    p.relative_to(proj_dir).as_posix()
+                    for p in sorted(shots_folder.glob("*.png"))
+                    if p.name not in ("contact_sheet.png", "visual_diff.png")
+                ]
+                if shots_folder.is_dir()
+                else []
+            )
+
+        log_preview = ""
+        if log_dst and log_dst.exists():
+            log_preview = "\n".join(log_dst.read_text(encoding="utf-8", errors="replace").splitlines()[-250:])
+
+        triage_tag = ""
+        if res.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
+            triage_tag = (
+                res.diagnosis.triage_tag
+                if res.diagnosis and res.diagnosis.triage_tag in TRIAGE_LABELS
+                else triage_tag_for_result(res, res.diagnosis.key_log_excerpt if res.diagnosis else "")
+            )
+        step_thumbs = [
+            {
+                "href": href,
+                "label": "Final screen" if Path(href).stem.startswith("final") else Path(href).stem.replace("_", " "),
+                "timestamp_sec": None,
+                "step_index": None,
+                "healed_to": None,
+            }
+            for href in shot_hrefs
+        ]
+        rows.append(
+            {
+                "data": res,
+                "video_href": vid_dst.relative_to(proj_dir).as_posix() if vid_dst else None,
+                "log_href": log_dst.relative_to(proj_dir).as_posix() if log_dst else None,
+                "trace_href": trace_dst.relative_to(proj_dir).as_posix() if trace_dst.exists() else None,
+                "ui_dump_href": ui_dst.relative_to(proj_dir).as_posix() if ui_dst else None,
+                "contact_sheet_href": contact_dst.relative_to(proj_dir).as_posix() if contact_dst else None,
+                "visual_diff_href": diff_dst.relative_to(proj_dir).as_posix() if diff_dst else None,
+                "screenshot_hrefs": shot_hrefs,
+                "step_thumbs": step_thumbs,
+                "keyframe_hrefs": [],
+                "log_preview": log_preview,
+                "agent_brief": build_agent_brief(res, proj_dir),
+                "triage_label": TRIAGE_LABELS.get(triage_tag, ""),
+                "triage_class": _TRIAGE_CLASSES.get(triage_tag, ""),
+            }
+        )
+
+    proj_summary = SuiteRunSummary(
+        run_id=f"{summary.run_id} · {proj_name}",
+        run_date=summary.run_date,
+        started_at=summary.started_at,
+        finished_at=summary.finished_at,
+        duration_sec=round(sum(r.duration_sec for r in all_proj_results), 2),
+        tier=summary.tier,
+        devices_seen=summary.devices_seen,
+        results=all_proj_results,
+        report_dir=str(proj_dir),
+        html_report_path=str(proj_dir / "index.html"),
+    )
+    (proj_dir / "project_summary.json").write_text(proj_summary.model_dump_json(indent=2), encoding="utf-8")
+
+    failures = [row for row in rows if row["data"].final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR)]
+    html = env.get_template("run_report.html.j2").render(
+        summary=proj_summary,
+        counts=counts,
+        rows=rows,
+        failures=failures,
+        failure_clusters=cluster_failures(all_proj_results),
+        projects=[proj_name],
+        journeys=sorted({r.journey for r in all_proj_results}),
+        devices=sorted({r.device_name for r in all_proj_results}),
+        index_href="../../index.html",
+    )
+    (proj_dir / "index.html").write_text(html, encoding="utf-8")
+    return counts
+
+
 def extract_project_reports(
     reports_root: Path,
     summary: SuiteRunSummary,
@@ -103,6 +241,18 @@ def extract_project_reports(
         if existing_summary_path.exists():
             try:
                 prev = SuiteRunSummary.model_validate(json.loads(existing_summary_path.read_text(encoding="utf-8")))
+                # Never overwrite a newer project bundle when re-auditing an older run from the same date
+                if prev.started_at.replace(tzinfo=None) > summary.started_at.replace(tzinfo=None):
+                    extracted.append(
+                        {
+                            "project_name": proj_name,
+                            "folder": proj_dir.relative_to(reports_root).as_posix(),
+                            "href": (proj_dir / "index.html").relative_to(reports_root).as_posix(),
+                            "total": len(prev.results),
+                            "counts": prev.counts,
+                        }
+                    )
+                    continue
                 for old_r in prev.results:
                     merged_by_key[(old_r.flow_id, old_r.device_serial)] = old_r
             except Exception:
@@ -111,128 +261,8 @@ def extract_project_reports(
             merged_by_key[(res.flow_id, res.device_serial)] = res
         all_proj_results = list(merged_by_key.values())
 
-        rows: list[dict[str, Any]] = []
-        counts: dict[str, int] = {v.value: 0 for v in Verdict}
         new_keys = {(r.flow_id, r.device_serial) for r in proj_results}
-        for res in all_proj_results:
-            counts[res.final_verdict.value] = counts.get(res.final_verdict.value, 0) + 1
-            safe_dev = re.sub(r"[^A-Za-z0-9_-]+", "_", res.device_serial or "host").strip("_") or "host"
-            flow_dir = proj_dir / f"{_safe_folder_name(res.flow_id)}__{safe_dev}"
-            is_fresh = (res.flow_id, res.device_serial) in new_keys
-            if is_fresh:
-                if flow_dir.exists():
-                    shutil.rmtree(flow_dir, ignore_errors=True)
-                flow_dir.mkdir(parents=True, exist_ok=True)
-                vid_dst = _copy_if_exists(res.video_file, flow_dir / "recording.mp4")
-                log_dst = _copy_if_exists(res.component_log_file, flow_dir / "component.log")
-                ui_dst = _copy_if_exists(res.ui_dump_file, flow_dir / "ui_dump.xml")
-                contact_dst = _copy_if_exists(
-                    res.video_audit.contact_sheet, flow_dir / "screenshots" / "contact_sheet.png"
-                )
-                diff_dst = _copy_if_exists(
-                    res.visual_diff.diff_image_path, flow_dir / "screenshots" / "visual_diff.png"
-                )
-                trace_dst = flow_dir / "runner_trace.txt"
-                _write_trace_txt(res, trace_dst)
-                shot_hrefs: list[str] = []
-                for idx, s_path in enumerate(res.screenshots, start=1):
-                    sp = Path(s_path)
-                    dst = _copy_if_exists(s_path, flow_dir / "screenshots" / f"{idx:02d}_{sp.name}")
-                    if dst:
-                        shot_hrefs.append(dst.relative_to(proj_dir).as_posix())
-            else:
-                vid_dst = (flow_dir / "recording.mp4") if (flow_dir / "recording.mp4").is_file() else None
-                log_dst = (flow_dir / "component.log") if (flow_dir / "component.log").is_file() else None
-                ui_dst = (flow_dir / "ui_dump.xml") if (flow_dir / "ui_dump.xml").is_file() else None
-                contact_dst = (
-                    (flow_dir / "screenshots" / "contact_sheet.png")
-                    if (flow_dir / "screenshots" / "contact_sheet.png").is_file()
-                    else None
-                )
-                diff_dst = (
-                    (flow_dir / "screenshots" / "visual_diff.png")
-                    if (flow_dir / "screenshots" / "visual_diff.png").is_file()
-                    else None
-                )
-                trace_dst = flow_dir / "runner_trace.txt"
-                shots_folder = flow_dir / "screenshots"
-                shot_hrefs = (
-                    [
-                        p.relative_to(proj_dir).as_posix()
-                        for p in sorted(shots_folder.glob("*.png"))
-                        if p.name not in ("contact_sheet.png", "visual_diff.png")
-                    ]
-                    if shots_folder.is_dir()
-                    else []
-                )
-
-            log_preview = ""
-            if log_dst and log_dst.exists():
-                log_preview = "\n".join(log_dst.read_text(encoding="utf-8", errors="replace").splitlines()[-250:])
-
-            triage_tag = ""
-            if res.final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR):
-                triage_tag = (
-                    res.diagnosis.triage_tag
-                    if res.diagnosis and res.diagnosis.triage_tag in TRIAGE_LABELS
-                    else triage_tag_for_result(res, res.diagnosis.key_log_excerpt if res.diagnosis else "")
-                )
-            step_thumbs = [
-                {
-                    "href": href,
-                    "label": "Final screen" if Path(href).stem.startswith("final") else Path(href).stem.replace("_", " "),
-                    "timestamp_sec": None,
-                    "step_index": None,
-                    "healed_to": None,
-                }
-                for href in shot_hrefs
-            ]
-            rows.append(
-                {
-                    "data": res,
-                    "video_href": vid_dst.relative_to(proj_dir).as_posix() if vid_dst else None,
-                    "log_href": log_dst.relative_to(proj_dir).as_posix() if log_dst else None,
-                    "trace_href": trace_dst.relative_to(proj_dir).as_posix() if trace_dst.exists() else None,
-                    "ui_dump_href": ui_dst.relative_to(proj_dir).as_posix() if ui_dst else None,
-                    "contact_sheet_href": contact_dst.relative_to(proj_dir).as_posix() if contact_dst else None,
-                    "visual_diff_href": diff_dst.relative_to(proj_dir).as_posix() if diff_dst else None,
-                    "screenshot_hrefs": shot_hrefs,
-                    "step_thumbs": step_thumbs,
-                    "keyframe_hrefs": [],
-                    "log_preview": log_preview,
-                    "agent_brief": build_agent_brief(res, proj_dir),
-                    "triage_label": TRIAGE_LABELS.get(triage_tag, ""),
-                    "triage_class": _TRIAGE_CLASSES.get(triage_tag, ""),
-                }
-            )
-
-        proj_summary = SuiteRunSummary(
-            run_id=f"{summary.run_id} · {proj_name}",
-            run_date=summary.run_date,
-            started_at=summary.started_at,
-            finished_at=summary.finished_at,
-            duration_sec=round(sum(r.duration_sec for r in all_proj_results), 2),
-            tier=summary.tier,
-            devices_seen=summary.devices_seen,
-            results=all_proj_results,
-            report_dir=str(proj_dir),
-            html_report_path=str(proj_dir / "index.html"),
-        )
-        existing_summary_path.write_text(proj_summary.model_dump_json(indent=2), encoding="utf-8")
-
-        failures = [row for row in rows if row["data"].final_verdict in (Verdict.FAIL, Verdict.FALSE_GREEN, Verdict.ERROR)]
-        html = env.get_template("run_report.html.j2").render(
-            summary=proj_summary,
-            counts=counts,
-            rows=rows,
-            failures=failures,
-            failure_clusters=cluster_failures(all_proj_results),
-            projects=[proj_name],
-            journeys=sorted({r.journey for r in all_proj_results}),
-            devices=sorted({r.device_name for r in all_proj_results}),
-            index_href="../../index.html",
-        )
-        (proj_dir / "index.html").write_text(html, encoding="utf-8")
+        counts = render_project_page(proj_dir, proj_name, all_proj_results, new_keys, summary, env)
         extracted.append(
             {
                 "project_name": proj_name,

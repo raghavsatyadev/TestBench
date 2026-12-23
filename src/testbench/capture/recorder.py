@@ -35,23 +35,38 @@ def _stop_process_gracefully(proc: subprocess.Popen[bytes] | None, use_q: bool =
             proc.terminate()
             proc.wait(timeout=5)
         except Exception:
-            proc.kill()
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except Exception:
+                pass
 
 
 class AndroidVideoRecorder:
     """Records an Android device/emulator screen into an HTML5-playable MP4."""
 
-    def __init__(self, serial: str, out_mp4: Path, scrcpy_bin: str, adb_bin: str) -> None:
+    def __init__(
+        self,
+        serial: str,
+        out_mp4: Path,
+        scrcpy_bin: str,
+        adb_bin: str,
+        ffmpeg_bin: str = "ffmpeg",
+    ) -> None:
         self.serial = serial
         self.out_mp4 = out_mp4
         self.scrcpy_bin = scrcpy_bin
         self.adb_bin = adb_bin
+        self.ffmpeg_bin = ffmpeg_bin
         self._proc: subprocess.Popen[bytes] | None = None
         self._mode: str = "none"
         self._remote_path = "/sdcard/tb_record.mp4"
+        self._start_ts: float = 0.0
+        self.truncation_note: str = ""
 
     def start(self) -> None:
         self.out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        self._start_ts = time.monotonic()
         scrcpy_exists = Path(self.scrcpy_bin).exists() or self.scrcpy_bin == "scrcpy"
         if scrcpy_exists:
             flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
@@ -59,6 +74,7 @@ class AndroidVideoRecorder:
                 self.scrcpy_bin,
                 "--serial", self.serial,
                 "--no-playback",
+                "--no-window",  # --no-playback alone still opens an empty icon window
                 "--no-audio",
                 "--max-size", "1080",
                 "--max-fps", "24",
@@ -75,8 +91,15 @@ class AndroidVideoRecorder:
                 if self._proc.poll() is None:
                     self._mode = "scrcpy"
                     return
-            except Exception:
                 self._proc = None
+            except Exception:
+                _stop_process_gracefully(self._proc)
+                self._proc = None
+            except BaseException:
+                _stop_process_gracefully(self._proc)
+                self._proc = None
+                self._mode = "none"
+                raise
 
         # Fallback: adb shell screenrecord (up to 180s)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
@@ -97,28 +120,39 @@ class AndroidVideoRecorder:
                 raw_out = self.out_mp4
 
         elif self._mode == "adb":
-            subprocess.run(
-                [self.adb_bin, "-s", self.serial, "shell", "pkill", "-2", "screenrecord"],
-                capture_output=True,
-                timeout=10,
-            )
+            if self._start_ts and (time.monotonic() - self._start_ts) >= 175.0:
+                self.truncation_note = "adb screenrecord stops at 180s; recording may be truncated."
+            try:
+                subprocess.run(
+                    [self.adb_bin, "-s", self.serial, "shell", "pkill", "-2", "screenrecord"],
+                    capture_output=True,
+                    timeout=10,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
             _stop_process_gracefully(self._proc)
             time.sleep(1.0)
-            subprocess.run(
-                [self.adb_bin, "-s", self.serial, "pull", self._remote_path, str(self.out_mp4)],
-                capture_output=True,
-                timeout=30,
-            )
-            subprocess.run(
-                [self.adb_bin, "-s", self.serial, "shell", "rm", "-f", self._remote_path],
-                capture_output=True,
-                timeout=10,
-            )
+            try:
+                subprocess.run(
+                    [self.adb_bin, "-s", self.serial, "pull", self._remote_path, str(self.out_mp4)],
+                    capture_output=True,
+                    timeout=30,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+            try:
+                subprocess.run(
+                    [self.adb_bin, "-s", self.serial, "shell", "rm", "-f", self._remote_path],
+                    capture_output=True,
+                    timeout=10,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
             if self.out_mp4.exists() and self.out_mp4.stat().st_size > 4096:
                 raw_out = self.out_mp4
 
         if raw_out is not None:
-            return normalize_mp4(raw_out, self.out_mp4)
+            return normalize_mp4(raw_out, self.out_mp4, ffmpeg_bin=self.ffmpeg_bin)
         return None
 
 
@@ -201,7 +235,12 @@ class DesktopVideoRecorder:
             )
             time.sleep(0.8)
         except Exception:
+            _stop_process_gracefully(self._proc, use_q=True)
             self._proc = None
+        except BaseException:
+            _stop_process_gracefully(self._proc, use_q=True)
+            self._proc = None
+            raise
 
     def stop(self) -> Path | None:
         if self._stop_evt is not None and self._thread is not None:
@@ -228,11 +267,15 @@ class DesktopVideoRecorder:
                 "-movflags", "+faststart",
                 str(self.out_mp4),
             ]
-            proc = subprocess.run(cmd, capture_output=True, timeout=60)
+            try:
+                proc = subprocess.run(cmd, capture_output=True, timeout=60)
+                ok_enc = proc.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                ok_enc = False
             import shutil
 
             shutil.rmtree(self._frames_dir, ignore_errors=True)
-            if proc.returncode == 0 and self.out_mp4.exists() and self.out_mp4.stat().st_size > 4096:
+            if ok_enc and self.out_mp4.exists() and self.out_mp4.stat().st_size > 4096:
                 return self.out_mp4
             return None
 
@@ -247,17 +290,20 @@ def _find_clean_start_sec(src_video: Path, ffmpeg_bin: str = "ffmpeg") -> float:
     with tempfile.TemporaryDirectory(prefix="tb_trim_") as td:
         for sec in (0.0, 0.25, 0.5, 0.75, 1.0):
             fp = Path(td) / f"chk_{sec:.2f}.png"
-            proc = subprocess.run(
-                [
-                    ffmpeg_bin, "-y", "-loglevel", "error",
-                    "-ss", f"{sec:.2f}",
-                    "-i", str(src_video),
-                    "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709",
-                    "-frames:v", "1", str(fp),
-                ],
-                capture_output=True,
-                timeout=15,
-            )
+            try:
+                proc = subprocess.run(
+                    [
+                        ffmpeg_bin, "-y", "-loglevel", "error",
+                        "-ss", f"{sec:.2f}",
+                        "-i", str(src_video),
+                        "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709",
+                        "-frames:v", "1", str(fp),
+                    ],
+                    capture_output=True,
+                    timeout=15,
+                )
+            except (OSError, subprocess.SubprocessError):
+                continue
             if proc.returncode == 0 and fp.exists():
                 ok, _ = frame_health_check(fp)
                 if ok:
@@ -282,10 +328,13 @@ def normalize_mp4(src_video: Path, dst_mp4: Path, ffmpeg_bin: str = "ffmpeg") ->
             str(tmp_out),
         ]
     )
-    proc = subprocess.run(cmd, capture_output=True, timeout=90)
-    if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 4096:
-        tmp_out.replace(dst_mp4)
-        return dst_mp4
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=90)
+        if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 4096:
+            tmp_out.replace(dst_mp4)
+            return dst_mp4
+    except (OSError, subprocess.SubprocessError):
+        pass
     tmp_out.unlink(missing_ok=True)
     return src_video
 

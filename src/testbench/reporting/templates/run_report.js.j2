@@ -79,11 +79,15 @@ function filterByCluster(query) {
 }
 
 let _lightboxPushed = false;
+let _lightboxLastFocused = null;
 function openLightbox(src) {
   const lb = document.getElementById("lightbox");
+  _lightboxLastFocused = document.activeElement;
   document.getElementById("lightbox-img").src = src;
   lb.hidden = false;
   document.body.style.overflow = "hidden";
+  const closeBtn = lb.querySelector(".lightbox-close");
+  if (closeBtn) closeBtn.focus();
   if (!_lightboxPushed) {
     try { history.pushState({ tbLightbox: true }, ""); _lightboxPushed = true; } catch (e) {}
   }
@@ -91,6 +95,10 @@ function openLightbox(src) {
 function _hideLightboxDom() {
   document.getElementById("lightbox").hidden = true;
   document.body.style.overflow = "";
+  if (_lightboxLastFocused && typeof _lightboxLastFocused.focus === "function") {
+    _lightboxLastFocused.focus();
+  }
+  _lightboxLastFocused = null;
 }
 function closeLightbox() {
   if (document.getElementById("lightbox").hidden) return;
@@ -117,22 +125,42 @@ document.addEventListener("keydown", (e) => {
 (function () {
   let activeFilter = "all";
   const searchEl = document.getElementById("flow-search");
+  const emptyEl = document.getElementById("no-matching-flows");
+  const clearBtn = document.getElementById("clear-filters-btn");
   const cards = Array.from(document.querySelectorAll(".flow-card"));
+  const filterBtns = Array.from(document.querySelectorAll(".f-chip[data-filter]"));
   const apply = () => {
     const q = (searchEl.value || "").trim().toLowerCase();
+    let visible = 0;
     cards.forEach((c) => {
       const matchFilter = activeFilter === "all" || c.dataset.verdict === activeFilter;
       const matchSearch = !q || (c.dataset.search || "").includes(q);
-      c.hidden = !(matchFilter && matchSearch);
+      const show = matchFilter && matchSearch;
+      c.hidden = !show;
+      if (show) visible += 1;
     });
+    if (emptyEl) emptyEl.hidden = cards.length === 0 || visible > 0;
   };
-  document.querySelectorAll(".f-chip[data-filter]").forEach((btn) => {
+  filterBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       activeFilter = btn.dataset.filter;
-      document.querySelectorAll(".f-chip[data-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+      filterBtns.forEach((b) => {
+        const isActive = b === btn;
+        b.classList.toggle("active", isActive);
+        b.setAttribute("aria-pressed", String(isActive));
+      });
       apply();
     });
   });
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      searchEl.value = "";
+      const allBtn = document.querySelector('.f-chip[data-filter="all"]');
+      if (allBtn) allBtn.click();
+      else apply();
+      searchEl.focus();
+    });
+  }
   const toggleBtn = document.getElementById("toggle-all-details");
   if (toggleBtn) {
     let allOpen = true;
@@ -140,6 +168,7 @@ document.addEventListener("keydown", (e) => {
       allOpen = !allOpen;
       document.querySelectorAll("details.eng-drawer").forEach((d) => { d.open = allOpen; });
       toggleBtn.textContent = allOpen ? "Collapse Details" : "Expand Details";
+      toggleBtn.setAttribute("aria-pressed", String(allOpen));
     });
   }
   searchEl.addEventListener("input", apply);

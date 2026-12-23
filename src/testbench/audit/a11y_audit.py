@@ -21,6 +21,24 @@ _AW_HEADER_RE = re.compile(r"^Screen (\d+)x(\d+) dp, (\d+) dpi")
 _AW_LINE_RE = re.compile(r"^( *)\[\d+\] (.*)@(-?\d+),(-?\d+) (\d+)x(\d+)(.*)$")
 _AW_QUOTED_RE = re.compile(r'([\w-]+=)?"((?:[^"\\]|\\.)*)"')
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+_AXE_RULE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def redact_a11y_result(a11y: A11yAuditResult) -> None:
+    """Strip on-screen labels and DOM selectors from accessibility issues on private flows."""
+    for issue in a11y.issues:
+        if issue.rule == "axe_violation":
+            tok = issue.node_summary.split(None, 1)[0] if issue.node_summary else ""
+            if not _AXE_RULE_ID_RE.match(tok):
+                msg_tok = issue.message.split(":", 1)[0].strip() if issue.message else ""
+                tok = msg_tok if _AXE_RULE_ID_RE.match(msg_tok) else ""
+            issue.node_summary = tok
+            issue.message = tok or "axe_violation"
+            continue
+        if issue.node_summary and '"' in issue.node_summary:
+            issue.node_summary = issue.node_summary.split('"', 1)[0].strip()
+        if issue.message and '"' in issue.message:
+            issue.message = issue.message.split('"', 1)[0].strip()
 
 
 @dataclass

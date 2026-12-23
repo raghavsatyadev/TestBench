@@ -33,17 +33,20 @@ def frame_health_check(img_path: Path) -> tuple[bool, str]:
     if avg_std < 3.0:
         return False, f"Blank or single-color frame (std={avg_std:.1f})"
 
-    # Detect Playwright/Chromium screencast #808080 grey padding canvas
+    # Detect Playwright/Chromium screencast #808080 grey padding canvas (require near-zero variance)
     raw = sample.tobytes()
     total_px = len(raw) // 3
-    grey_px = 0
+    grey_vals: list[int] = []
     for i in range(0, len(raw), 3):
         r, g, b = raw[i], raw[i + 1], raw[i + 2]
         if abs(r - g) <= 4 and abs(g - b) <= 4 and 115 <= r <= 165:
-            grey_px += 1
-    grey_ratio = grey_px / max(1, total_px)
+            grey_vals.append(r)
+    grey_ratio = len(grey_vals) / max(1, total_px)
     if grey_ratio >= 0.45:
-        return False, f"Grey canvas padding glitch ({grey_ratio:.0%} uniform grey)"
+        mean_g = sum(grey_vals) / len(grey_vals)
+        var_g = sum((v - mean_g) ** 2 for v in grey_vals) / len(grey_vals)
+        if var_g < 9.0:
+            return False, f"Grey canvas padding glitch ({grey_ratio:.0%} uniform grey)"
     return True, "ok"
 
 

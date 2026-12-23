@@ -33,33 +33,36 @@ class PairedDesktopMobileMoblyTest(base_test.BaseTestClass):
         ok, msg = self.cua.ensure_app_ready(self.project.desktop)
         asserts.assert_true(ok, f"Desktop server not ready: {msg}")
 
-    def test_02_mobile_client_connects_without_crash(self) -> None:
+    def test_02_mobile_client_launches_without_crash(self) -> None:
         assert self.project.android is not None
-        app_id = self.project.android.app_id_dev
         out_dir = Path(self.log_path) / "paired_artifacts"
         out_dir.mkdir(parents=True, exist_ok=True)
 
         for ctrl in self.safe_ctrls:
             ready, msg = ctrl.prepare_for_test()
-            asserts.skip_if(not ready, msg)
-            if not ctrl.is_app_installed(app_id):
-                app_id = self.project.android.app_id_prod
-            asserts.assert_true(ctrl.is_app_installed(app_id), f"{app_id} missing on {ctrl.serial}")
+            try:
+                asserts.skip_if(not ready, msg)
+                app_id = self.project.android.app_id_dev
+                if not ctrl.is_app_installed(app_id):
+                    app_id = self.project.android.app_id_prod
+                asserts.assert_true(ctrl.is_app_installed(app_id), f"{app_id} missing on {ctrl.serial}")
 
-            collector = ComponentLogCollector(self.cfg.tools.adb, self.aw)
-            collector.mark_start(ctrl.serial)
-            opened = self.aw.open_app(ctrl.serial, app_id)
-            asserts.assert_true(opened, f"Failed to launch {app_id} on {ctrl.serial}")
-            time.sleep(3.0)
+                collector = ComponentLogCollector(self.cfg.tools.adb, self.aw)
+                collector.mark_start(ctrl.serial)
+                opened = self.aw.open_app(ctrl.serial, app_id)
+                asserts.assert_true(opened, f"Failed to launch {app_id} on {ctrl.serial}")
+                time.sleep(3.0)
 
-            self.aw.screenshot(ctrl.serial, out_dir / f"{ctrl.serial}_paired.png")
-            log_info = collector.collect_android_logs(
-                ctrl.serial, app_id, self.project.component_tags, out_dir / f"{ctrl.serial}_component.log"
-            )
-            asserts.assert_false(
-                bool(log_info["crash_detected"]),
-                f"Crash detected in {app_id} on {ctrl.serial}; see {log_info['path']}",
-            )
+                self.aw.screenshot(ctrl.serial, out_dir / f"{ctrl.serial}_paired.png")
+                log_info = collector.collect_android_logs(
+                    ctrl.serial, app_id, self.project.component_tags, out_dir / f"{ctrl.serial}_component.log"
+                )
+                asserts.assert_false(
+                    bool(log_info["crash_detected"]),
+                    f"Crash detected in {app_id} on {ctrl.serial}; see {log_info['path']}",
+                )
+            finally:
+                ctrl.restore_auto_rotate()
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ tools:
   adb: "adb"
   maestro: "maestro"
   cua_driver: "cua-driver"
+  artemis_dir: "" # optional path to Artemis repo (e.g. "../Support/artemis"); auto-detects if blank
   ollama_url: "http://127.0.0.1:11434"
   vision_model: "qwen3-vl-artemis:8b"
   explainer_model: "nimble:latest"

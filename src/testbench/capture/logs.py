@@ -35,16 +35,21 @@ class ComponentLogCollector:
     def mark_start(self, serial: str | None = None) -> None:
         """Record exact device clock timestamp so only this flow's logs are collected."""
         if serial:
-            proc = subprocess.run(
-                [self.adb, "-s", serial, "shell", "date", "+%m-%d %H:%M:%S.000"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            ts = (proc.stdout or "").strip()
-            if ts:
-                self._start_ts = ts
-                return
+            try:
+                proc = subprocess.run(
+                    [self.adb, "-s", serial, "shell", "date '+%m-%d %H:%M:%S.000'"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+                ts = (proc.stdout or "").strip()
+                if proc.returncode == 0 and re.match(r"^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3}$", ts):
+                    self._start_ts = ts
+                    return
+            except (OSError, subprocess.SubprocessError):
+                pass
         self._start_ts = datetime.now().strftime("%m-%d %H:%M:%S.000")
 
     def collect_android_logs(
@@ -62,42 +67,42 @@ class ComponentLogCollector:
         else:
             cmd.extend(["-t", "600"])
 
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=25,
-        )
-        raw_lines = (proc.stdout or "").splitlines()
-        if len(raw_lines) < 10:
-            proc_fb = subprocess.run(
-                [self.adb, "-s", serial, "logcat", "-d", "-v", "threadtime", "-t", "600"],
+        try:
+            proc = subprocess.run(
+                cmd,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
                 timeout=25,
             )
-            raw_lines = (proc_fb.stdout or "").splitlines()
+            raw_lines = (proc.stdout or "").splitlines()
+        except (OSError, subprocess.SubprocessError):
+            raw_lines = []
 
-        pid_proc = subprocess.run(
-            [self.adb, "-s", serial, "shell", "pidof", package],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        pids = set((pid_proc.stdout or "").strip().split())
+        try:
+            pid_proc = subprocess.run(
+                [self.adb, "-s", serial, "shell", "pidof", package],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+            pids = set((pid_proc.stdout or "").strip().split())
+        except (OSError, subprocess.SubprocessError):
+            pids = set()
 
+        pkg_low = package.lower()
+        pkg_re = re.compile(rf"(?<![A-Za-z0-9_.]){re.escape(pkg_low)}(?![A-Za-z0-9_.])")
         needles = [t.lower() for t in component_tags if t]
-        needles.extend([package.lower(), "androidruntime", "fatal exception", "anr in", "strictmode"])
+        needles.extend([pkg_low, "androidruntime", "fatal exception", "anr in", "strictmode"])
 
         kept: list[str] = []
         error_count = 0
         crash_detected = False
 
-        for line in raw_lines:
+        for idx, line in enumerate(raw_lines):
             low = line.lower()
             pid_match = any(f" {pid} " in line for pid in pids) if pids else False
             tag_match = any(n in low for n in needles)
@@ -105,17 +110,24 @@ class ComponentLogCollector:
                 kept.append(line)
                 if " e " in low or " f " in low or "fatal exception" in low or "androidruntime" in low:
                     error_count += 1
-                if "fatal exception" in low or ("androidruntime" in low and package.lower() in low):
+                if "fatal exception" in low:
+                    # Only count FATAL EXCEPTION if it belongs to this package (check PID or next line's Process:)
+                    next_low = raw_lines[idx + 1].lower() if idx + 1 < len(raw_lines) else ""
+                    if pid_match or pkg_re.search(low) or (
+                        "process:" in next_low and bool(pkg_re.search(next_low))
+                    ):
+                        crash_detected = True
+                elif "androidruntime" in low and "process:" in low and pkg_re.search(low):
                     crash_detected = True
 
-        # Also check AndroidWorld MCP crash buffer if connected
-        crash_dump = self.aw.get_last_crash(serial, package) if self.aw else ""
+        # Also check crash buffer scoped to this flow's start timestamp
+        crash_dump = self.aw.get_last_crash(serial, package, since_ts=self._start_ts) if self.aw else ""
         crash_low = crash_dump.lower()
         has_real_crash = bool(
             crash_dump.strip()
             and "no crash" not in crash_low
             and any(k in crash_low for k in ("fatal", "exception", "sigsegv", "sigabrt", "backtrace", "process:"))
-            and package.lower() in crash_low
+            and pkg_re.search(crash_low)
         )
         if has_real_crash:
             crash_detected = True
@@ -141,17 +153,20 @@ class ComponentLogCollector:
         """Pull AppKit DiagnosticsManager logs from debug app files/diagnostics directory."""
         if not package.endswith(".debug"):
             return []
-        proc = subprocess.run(
-            [
-                self.adb, "-s", serial, "shell",
-                f"run-as {package} sh -c 'ls -t files/diagnostics/*.log 2>/dev/null | head -n 1 | xargs -r tail -n 120'",
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-        )
+        try:
+            proc = subprocess.run(
+                [
+                    self.adb, "-s", serial, "shell",
+                    f"run-as {package} sh -c 'ls -t files/diagnostics/*.log 2>/dev/null | head -n 1 | xargs -r tail -n 120'",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return []
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.splitlines()
         return []

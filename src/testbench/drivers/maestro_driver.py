@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from testbench.models import DevicePolicy
+from testbench.proc_util import run_with_timeout
 
 
 def _resolve_maestro_bin(maestro_bin: str) -> str:
@@ -28,6 +29,7 @@ def run_maestro_flow(
     app_id: str,
     policy: DevicePolicy,
     timeout_sec: int = 180,
+    adb_bin: str = "adb",
 ) -> tuple[bool, str, str]:
     """Execute a Maestro YAML flow on the target Android serial."""
     if not flow_file.exists():
@@ -41,25 +43,18 @@ def run_maestro_flow(
     cmd.extend(["-e", f"APP_ID={app_id}", str(flow_file)])
 
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_sec,
-        )
-        ok = proc.returncode == 0
-        stdout = (proc.stdout or "").strip()
-        stderr = (proc.stderr or "").strip()
-        err = "" if ok else (stderr or stdout[-1200:] or f"Maestro exited with code {proc.returncode}")
+        rc, out, err_s, timed_out = run_with_timeout(cmd, shell=False, timeout_sec=timeout_sec)
+        if timed_out:
+            return False, "", f"Maestro flow timed out after {timeout_sec}s: {flow_file.name}"
+        ok = rc == 0
+        stdout = out.strip()
+        stderr = err_s.strip()
+        err = "" if ok else (stderr or stdout[-1200:] or f"Maestro exited with code {rc}")
         return ok, stdout[-4000:], err
-    except subprocess.TimeoutExpired:
-        return False, "", f"Maestro flow timed out after {timeout_sec}s: {flow_file.name}"
     finally:
         # Release Maestro's UiAutomation service so subsequent uiautomator / AndroidWorld flows never fail
         for pkg in ("dev.mobile.maestro", "dev.mobile.maestro.test"):
             try:
-                subprocess.run(["adb", "-s", serial, "shell", "am", "force-stop", pkg], capture_output=True, timeout=6)
+                subprocess.run([adb_bin, "-s", serial, "shell", "am", "force-stop", pkg], capture_output=True, timeout=6)
             except Exception:
                 pass

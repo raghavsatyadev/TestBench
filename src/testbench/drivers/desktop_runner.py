@@ -29,9 +29,9 @@ def run_desktop_flow(
         cfg.tools.ffmpeg,
         cua=cua,
     )
-    if ready_ok:
-        recorder.start()
     try:
+        if ready_ok:
+            recorder.start()
         ok, log_text, shots = cua.execute_steps(project.desktop, flow.steps, artifacts_dir / "screenshots")
     finally:
         vid = recorder.stop() if ready_ok else None

@@ -47,17 +47,20 @@ def extract_keyframes(
 
     for idx, ts in enumerate(timestamps, start=1):
         frame_path = out_dir / f"kf_{idx:02d}_{int(ts)}s.jpg"
-        subprocess.run(
-            [
-                ffmpeg_bin, "-y", "-loglevel", "error",
-                "-ss", f"{ts:.2f}", "-i", str(video_path),
-                "-frames:v", "1",
-                "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,scale='min(720,iw)':-2",
-                "-q:v", "4",
-                str(frame_path),
-            ],
-            capture_output=True, timeout=20,
-        )
+        try:
+            subprocess.run(
+                [
+                    ffmpeg_bin, "-y", "-loglevel", "error",
+                    "-ss", f"{ts:.2f}", "-i", str(video_path),
+                    "-frames:v", "1",
+                    "-vf", "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,scale='min(720,iw)':-2",
+                    "-q:v", "4",
+                    str(frame_path),
+                ],
+                capture_output=True, timeout=20,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
         if frame_path.exists() and frame_path.stat().st_size > 1024:
             frames.append((ts, frame_path))
     return frames

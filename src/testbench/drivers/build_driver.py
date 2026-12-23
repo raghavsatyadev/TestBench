@@ -18,7 +18,7 @@ VARIANT_TASKS = {
 
 
 def find_built_apk(gradle_root: Path, module: str, variant: str) -> Path | None:
-    """Locate the assembled APK for a module + variant (handles standard and flavor paths)."""
+    """Locate the assembled APK for a module + variant (strictly matched to the requested variant)."""
     mod_dir = gradle_root / module.lstrip(":").replace(":", "/")
     apk_root = mod_dir / "build" / "outputs" / "apk"
     if not apk_root.exists():
@@ -30,10 +30,13 @@ def find_built_apk(gradle_root: Path, module: str, variant: str) -> Path | None:
             apks = sorted(candidate_dir.glob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
             if apks:
                 return apks[0]
-    # Fallback search for any matching apk
+        # Never silently fall back to another variant's folder when a known variant folder is missing
+        return None
+    # Custom variant name: match against relative path under apk_root
     v_low = variant.lower()
     for p in sorted(apk_root.rglob("*.apk"), key=lambda x: x.stat().st_mtime, reverse=True):
-        if v_low in p.as_posix().lower().replace("/", "").replace("-", ""):
+        rel = p.relative_to(apk_root).as_posix().lower().replace("/", "").replace("-", "").replace("_", "")
+        if v_low in rel:
             return p
     return None
 
@@ -74,8 +77,10 @@ def build_and_install_project(
     project: ProjectConfig,
     serials: list[str],
     variants: list[str],
+    controllers: dict[str, SafeAndroidController] | None = None,
 ) -> list[dict[str, object]]:
     """Build requested variants sequentially and install safely on each target device."""
+    ctrls = controllers if controllers is not None else {}
     report: list[dict[str, object]] = []
     for variant in variants:
         ok, apk, msg = build_android_apk(cfg, project, variant=variant)
@@ -89,7 +94,7 @@ def build_and_install_project(
         }
         if ok and apk:
             for serial in serials:
-                ctrl = SafeAndroidController(cfg, serial)
+                ctrl = ctrls.setdefault(serial, SafeAndroidController(cfg, serial))
                 i_ok, i_msg = ctrl.install_apk(apk)
                 entry["installs"].append(  # type: ignore[union-attr]
                     {"serial": serial, "device": ctrl.policy.display_name, "ok": i_ok, "msg": i_msg[:220]}

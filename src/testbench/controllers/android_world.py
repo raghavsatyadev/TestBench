@@ -117,19 +117,22 @@ class AndroidWorldClient:
         """Take a PNG screenshot via AndroidWorld MCP (preferred) or adb exec-out screencap."""
         out_path.parent.mkdir(parents=True, exist_ok=True)
         res = self.call_tool("screenshot", {"serial": serial})
-        if res:
+        if res and not res.get("isError"):
             for item in res.get("content", []):
                 if item.get("type") == "image" and item.get("data"):
                     out_path.write_bytes(base64.b64decode(item["data"]))
                     return True
-        proc = subprocess.run(
-            [self.adb_path, "-s", serial, "exec-out", "screencap", "-p"],
-            capture_output=True,
-            timeout=20,
-        )
-        if proc.returncode == 0 and proc.stdout.startswith(b"\x89PNG"):
-            out_path.write_bytes(proc.stdout)
-            return True
+        try:
+            proc = subprocess.run(
+                [self.adb_path, "-s", serial, "exec-out", "screencap", "-p"],
+                capture_output=True,
+                timeout=20,
+            )
+            if proc.returncode == 0 and proc.stdout.startswith(b"\x89PNG"):
+                out_path.write_bytes(proc.stdout)
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
         return False
 
     def _clear_stale_uiautomation(self, serial: str) -> None:
@@ -154,25 +157,28 @@ class AndroidWorldClient:
             out_path.write_text(text, encoding="utf-8")
             return text
         for attempt in range(2):
-            subprocess.run(
-                [self.adb_path, "-s", serial, "shell", "rm", "-f", "/sdcard/tb_uidump.xml"],
-                capture_output=True,
-                timeout=8,
-            )
-            subprocess.run(
-                [self.adb_path, "-s", serial, "shell", "uiautomator", "dump", "/sdcard/tb_uidump.xml"],
-                capture_output=True,
-                timeout=15,
-            )
-            proc = subprocess.run(
-                [self.adb_path, "-s", serial, "shell", "cat", "/sdcard/tb_uidump.xml"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=15,
-            )
-            xml = (proc.stdout or "").strip()
+            try:
+                subprocess.run(
+                    [self.adb_path, "-s", serial, "shell", "rm", "-f", "/sdcard/tb_uidump.xml"],
+                    capture_output=True,
+                    timeout=8,
+                )
+                subprocess.run(
+                    [self.adb_path, "-s", serial, "shell", "uiautomator", "dump", "/sdcard/tb_uidump.xml"],
+                    capture_output=True,
+                    timeout=15,
+                )
+                proc = subprocess.run(
+                    [self.adb_path, "-s", serial, "shell", "cat", "/sdcard/tb_uidump.xml"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=15,
+                )
+                xml = (proc.stdout or "").strip()
+            except (OSError, subprocess.SubprocessError):
+                xml = ""
             if xml:
                 out_path.write_text(xml, encoding="utf-8")
                 return xml
@@ -181,32 +187,51 @@ class AndroidWorldClient:
         out_path.write_text("", encoding="utf-8")
         return ""
 
-    def get_last_crash(self, serial: str, package: str) -> str:
+    def get_last_crash(self, serial: str, package: str, since_ts: str | None = None) -> str:
         res = self.call_tool("get_last_crash", {"serial": serial, "package": package})
-        text = self._extract_text(res)
-        if text:
-            return text
-        proc = subprocess.run(
-            [self.adb_path, "-s", serial, "logcat", "-d", "-b", "crash", "-t", "80"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=15,
-        )
-        return proc.stdout if package in (proc.stdout or "") else ""
+        if res and not res.get("isError"):
+            text = self._extract_text(res)
+            if text and not since_ts:
+                return text
+        cmd = [self.adb_path, "-s", serial, "logcat", "-d", "-b", "crash", "-v", "threadtime"]
+        if since_ts:
+            cmd.extend(["-T", since_ts])
+        else:
+            cmd.extend(["-t", "80"])
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+            out = proc.stdout or ""
+            return out if package in out else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
 
     def accessibility_audit(self, serial: str) -> str:
         res = self.call_tool("accessibility_audit", {"serial": serial})
         return self._extract_text(res)
 
-    def tap(self, serial: str, x: int, y: int) -> None:
+    def tap(self, serial: str, x: int, y: int) -> bool:
         """Tap at pixel coordinates. Always adb: the MCP `tap` tool takes dp."""
-        subprocess.run([self.adb_path, "-s", serial, "shell", "input", "tap", str(x), str(y)], timeout=10)
+        try:
+            proc = subprocess.run(
+                [self.adb_path, "-s", serial, "shell", "input", "tap", str(x), str(y)],
+                capture_output=True,
+                timeout=10,
+            )
+            return proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
 
     def open_app(self, serial: str, package: str, activity: str | None = None) -> bool:
-        if self.call_tool("open_app", {"serial": serial, "package": package}) is not None:
-            return True
+        mcp_res = self.call_tool("open_app", {"serial": serial, "package": package})
+        if mcp_res is not None:
+            return not bool(mcp_res.get("isError"))
         if activity:
             cmd = [self.adb_path, "-s", serial, "shell", "am", "start", "-n", f"{package}/{activity}"]
         else:
@@ -215,21 +240,34 @@ class AndroidWorldClient:
             if not resolved:
                 return False
             cmd = [self.adb_path, "-s", serial, "shell", "am", "start", "-n", resolved]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-        return res.returncode == 0
+        try:
+            res = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        combined = ((res.stdout or "") + "\n" + (res.stderr or "")).lower()
+        if res.returncode != 0 or "error:" in combined or "exception" in combined or "does not exist" in combined:
+            return False
+        return True
 
     def _resolve_launcher_component(self, serial: str, package: str) -> str | None:
-        proc = subprocess.run(
-            [
-                self.adb_path, "-s", serial, "shell", "cmd", "package",
-                "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", package,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
+        try:
+            proc = subprocess.run(
+                [
+                    self.adb_path, "-s", serial, "shell", "cmd", "package",
+                    "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", package,
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
         for line in reversed((proc.stdout or "").splitlines()):
             line = line.strip()
-            if "/" in line and package in line:
+            if "/" in line and line.startswith(f"{package}/"):
                 return line
         return None

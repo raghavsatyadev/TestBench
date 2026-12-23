@@ -2,9 +2,9 @@
 name = "testbench"
 version = "0.1.0"
 description = "Multi-method E2E test orchestrator (Mobly + Maestro + Playwright + CUA + AndroidWorld + Artemis) with component logs, video capture, independent visual audit, and date-wise layman HTML reports."
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
-    "mobly>=1.12.4",
+    "mobly>=1.14",
     "pytest>=8.3.0",
     "pytest-rerunfailures>=15.0",
     "playwright>=1.50.0",

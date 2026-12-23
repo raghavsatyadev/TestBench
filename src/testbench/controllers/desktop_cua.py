@@ -125,8 +125,8 @@ class DesktopCuaController:
         if desktop.exe_path and Path(desktop.exe_path).exists():
             proc = subprocess.Popen(
                 [desktop.exe_path],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
             self._spawned_procs.append(proc)
             self._launched_pid[key] = proc.pid
@@ -178,12 +178,12 @@ class DesktopCuaController:
             ok, _, _ = self._window_state(w, screenshot_out=out_path, include_tree=False)
             if ok and out_path.exists() and out_path.stat().st_size > 256:
                 return True
-        # Fallback: ffmpeg gdigrab single frame of target window title or desktop
-        for src in (f"title={title}", "desktop"):
+        # Fallback: ffmpeg gdigrab single frame of target window title only (never whole desktop)
+        try:
             res = subprocess.run(
                 [
                     self.cfg.tools.ffmpeg, "-y", "-loglevel", "error",
-                    "-f", "gdigrab", "-framerate", "1", "-i", src,
+                    "-f", "gdigrab", "-framerate", "1", "-i", f"title={title}",
                     "-frames:v", "1", str(out_path),
                 ],
                 capture_output=True,
@@ -191,6 +191,8 @@ class DesktopCuaController:
             )
             if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 256:
                 return True
+        except (OSError, subprocess.SubprocessError):
+            pass
         return False
 
     def _find_element_token(self, state: dict[str, Any], target: str) -> tuple[str | None, str]:
@@ -222,6 +224,8 @@ class DesktopCuaController:
         shots_dir: Path,
     ) -> tuple[bool, str, list[str]]:
         """Run declarative Desktop UI steps via cua-driver."""
+        if not steps:
+            return False, "Desktop flow has no steps to run.", []
         ok, msg = self.ensure_app_ready(desktop)
         if not ok:
             return False, msg, []
@@ -245,10 +249,29 @@ class DesktopCuaController:
                     return False, f"Step {idx}: Target window '{desktop.window_title}' not found", screenshots
                 ok_s, state, raw = self._window_state(w, query=step.value or None, include_tree=True)
                 if not ok_s:
-                    return False, f"Step {idx}: Failed get_window_state: {raw[:400]}", screenshots
+                    err_hint = ""
+                    if isinstance(state, dict):
+                        err_hint = str(state.get("error") or state.get("message") or "").strip()[:160]
+                    detail = err_hint or "cua-driver error"
+                    return False, f"Step {idx}: Failed get_window_state ({detail})", screenshots
+                if act == "assert_text" and not (step.value or "").strip():
+                    return False, f"Step {idx}: assert_text requires a non-empty value", screenshots
                 if step.value:
                     needles = [n.strip().lower() for n in step.value.split("|") if n.strip()]
-                    if not any(n in raw.lower() for n in needles):
+                    elements = state.get("elements")
+                    if isinstance(elements, list):
+                        elem_texts = [
+                            " ".join(
+                                str(el.get(k) or "")
+                                for k in ("label", "name", "title", "value", "automation_id")
+                            ).lower()
+                            for el in elements
+                            if isinstance(el, dict)
+                        ]
+                        matched_text = any(n in t for n in needles for t in elem_texts)
+                    else:
+                        matched_text = any(n in raw.lower() for n in needles)
+                    if not matched_text:
                         return False, f"Step {idx}: None of {needles} found in desktop UI tree", screenshots
                 logs.append(f"Step {idx}: Verified desktop UI '{step.value or 'tree'}'")
             elif act in ("click_text", "click_text_optional"):
