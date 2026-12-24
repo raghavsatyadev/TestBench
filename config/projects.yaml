@@ -242,8 +242,7 @@ projects:
     path: "DeskDeck"
     web:
       server_cmd: "node server.js"
-      base_url: "https://127.0.0.1:8443"
-      ignore_https_errors: true
+      base_url: "http://127.0.0.1:8420"
       requires_login: true
       keep_running: true
     component_tags: ["DeskDeck", "Auth", "Passkey", "AppLauncher", "PcControl"]
