@@ -86,11 +86,12 @@
   text-decoration: none;
   transition: transform 200ms var(--ease-spring), border-color 150ms ease, background-color 150ms ease;
 }
-.run-card:hover {
+@media (hover: hover) { .run-card:hover {
   transform: translateY(-2px);
   border-color: var(--md-primary);
   text-decoration: none;
-}
+} }
+.run-card:active { transform: scale(0.985); }
 .run-card-top {
   display: flex;
   align-items: center;

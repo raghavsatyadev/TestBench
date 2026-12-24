@@ -15,7 +15,7 @@
 .filter-bar { position: sticky; top: 10px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 18px; background: var(--md-surface-low); border: 1px solid var(--md-outline-variant); border-radius: var(--radius-lg); }
 .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .f-chip { min-height: 48px; padding: 0 16px; border-radius: var(--radius-pill); border: none; background: var(--md-surface-container); color: var(--md-on-surface-variant); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-spring); }
-.f-chip:hover { background: var(--md-surface-high); color: var(--md-on-surface); }
+@media (hover: hover) { .f-chip:hover { background: var(--md-surface-high); color: var(--md-on-surface); } }
 .f-chip:active { transform: scale(0.96); }
 .f-chip.active { background: var(--md-primary-container); color: var(--md-on-primary-container); }
 .search-box { min-height: 48px; padding: 8px 16px; border-radius: var(--radius-pill); border: 1px solid var(--md-outline-variant); background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; width: 240px; max-width: 100%; appearance: none; }
@@ -25,7 +25,7 @@
 
 .clusters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
 .cluster-chip { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 48px; padding: 8px 14px; border: 1px solid var(--md-outline-variant); border-radius: var(--radius-md); background: var(--md-surface-low); color: var(--md-on-surface); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color 150ms ease, transform 160ms var(--ease-spring); }
-.cluster-chip:hover { background: var(--md-surface-high); }
+@media (hover: hover) { .cluster-chip:hover { background: var(--md-surface-high); } }
 .cluster-chip:active { transform: scale(0.985); }
 .cluster-chip .pill { flex-shrink: 0; }
 .cluster-title { min-width: 0; overflow-wrap: anywhere; }
@@ -58,7 +58,7 @@
 .ts-strip { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--md-surface-container); border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent); }
 .ts-btn { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); border: none; background: var(--md-surface-low); color: var(--md-on-surface); font: inherit; font-size: 13px; line-height: 1.4; font-weight: 500; cursor: pointer; text-align: left; transition: background-color 150ms ease, transform 160ms var(--ease-spring); }
 .ts-btn .num { white-space: nowrap; flex-shrink: 0; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--md-primary-container); color: var(--md-on-primary-container); font-size: 11.5px; font-weight: 700; line-height: 1.4; }
-.ts-btn:hover { background: var(--md-surface-high); }
+@media (hover: hover) { .ts-btn:hover { background: var(--md-surface-high); } }
 .ts-btn:active { transform: scale(0.985); }
 
 .artifact-strip { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

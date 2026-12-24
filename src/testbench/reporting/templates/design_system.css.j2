@@ -97,7 +97,7 @@
 ::view-transition-new(root) { z-index: 2; }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overflow-x: clip; }
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -113,7 +113,7 @@ body {
   min-height: 100vh;
 }
 a { color: var(--md-primary); text-decoration: none; }
-a:hover { text-decoration: underline; }
+@media (hover: hover) { a:hover { text-decoration: underline; } }
 code, pre, .mono { font-family: var(--font-mono); }
 .num { font-variant-numeric: tabular-nums; }
 .sr-only {
@@ -204,18 +204,18 @@ code, pre, .mono { font-family: var(--font-mono); }
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 180ms var(--ease-spring), background-color 150ms ease, border-color 150ms ease;
+  transition: transform 180ms var(--ease-spring), background-color 150ms ease, border-color 150ms ease, filter 150ms ease;
   text-decoration: none;
   white-space: nowrap;
 }
-.btn:hover { background: var(--md-surface-high); text-decoration: none; }
+@media (hover: hover) { .btn:hover { background: var(--md-surface-high); text-decoration: none; } }
 .btn:active { transform: scale(0.96); }
 .btn-primary {
   background: var(--md-primary);
   color: var(--md-on-primary);
   border-color: transparent;
 }
-.btn-primary:hover { filter: brightness(1.06); background: var(--md-primary); }
+@media (hover: hover) { .btn-primary:hover { filter: brightness(1.06); background: var(--md-primary); } }
 .btn-tonal {
   background: var(--md-primary-container);
   color: var(--md-on-primary-container);
@@ -237,8 +237,16 @@ code, pre, .mono { font-family: var(--font-mono); }
   cursor: pointer;
   transition: transform 200ms var(--ease-spring), background-color 150ms ease;
 }
-.btn-icon:hover { background: var(--md-surface-high); }
+@media (hover: hover) { .btn-icon:hover { background: var(--md-surface-high); } }
 .btn-icon:active { transform: scale(0.92); }
+
+/* Every other pressable gets the same soft press. Hover styles sit in (hover: hover) so they never stick after a tap. */
+button, summary, .btn { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+:where(.tab-pill, .m3-select-trigger, .m3-select-opt, .shot-action, .shot-zoom, .lightbox-close, summary, a.pill) {
+  transition: transform 180ms var(--ease-spring), background-color 150ms ease, color 150ms ease;
+}
+:where(.tab-pill, .shot-zoom, .lightbox-close, a.pill):active { transform: scale(0.96); }
+:where(.m3-select-trigger, .m3-select-opt, .shot-action, summary):active { transform: scale(0.985); }
 
 /* Status Pills */
 .pill {
@@ -356,7 +364,7 @@ code, pre, .mono { font-family: var(--font-mono); }
   text-align: left;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
-.m3-select-trigger:hover { background: var(--md-surface-container); }
+@media (hover: hover) { .m3-select-trigger:hover { background: var(--md-surface-container); } }
 .m3-select-trigger:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 1px; border-color: transparent; }
 .m3-select-trigger svg { flex-shrink: 0; transition: transform 200ms var(--ease-spring); color: var(--md-on-surface-variant); }
 .m3-select.open .m3-select-trigger { border-color: var(--md-primary); }
@@ -396,7 +404,7 @@ code, pre, .mono { font-family: var(--font-mono); }
   justify-content: space-between;
   gap: 8px;
 }
-.m3-select-opt:hover { background: var(--md-surface-highest); }
+@media (hover: hover) { .m3-select-opt:hover { background: var(--md-surface-highest); } }
 .m3-select-opt.selected {
   background: var(--md-primary-container);
   color: var(--md-on-primary-container);
