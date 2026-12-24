@@ -23,9 +23,16 @@ from testbench.reporting.lan_server import ensure_windows_firewall_rule, serve_r
 from testbench.settings_store import bootstrap_local_config, resolve_project_dir
 
 
-def serve_loop(console: Console, reports_root: Path, port: int, open_url: str | None = None) -> None:
-    httpd, url = serve_reports_lan(reports_root, host="0.0.0.0", port=port)
-    console.print(f"\n[bold green]TestBench Reports live on Home Wi-Fi:[/]  [bold cyan]{url}[/]")
+def serve_loop(console: Console, reports_root: Path, port: int, open_url: str | None = None, host: str = "0.0.0.0") -> None:
+    try:
+        httpd, url = serve_reports_lan(reports_root, host=host, port=port)
+    except OSError as exc:
+        console.print(f"[yellow]Could not listen on port {port} ({exc}). Reports may already be served at http://127.0.0.1:{port}/[/]")
+        if open_url:
+            webbrowser.open(open_url)
+        return
+    where = "Home Wi-Fi" if host == "0.0.0.0" else host
+    console.print(f"\n[bold green]TestBench Reports live on {where}:[/]  [bold cyan]{url}[/]")
     console.print(
         f"[dim]Localhost: http://127.0.0.1:{port}/  |  Supports mobile MP4 seeking (HTTP 206)  |  Ctrl+C to stop[/]"
     )
@@ -148,16 +155,17 @@ def register_secondary_commands(app: typer.Typer, console: Console) -> None:
     @app.command()
     def serve(
         port: int = typer.Option(8787, "--port", help="TCP port to serve reports over home Wi-Fi"),
+        host: str = typer.Option("0.0.0.0", "--host", help="Address to listen on; 127.0.0.1 keeps reports on this PC, for use behind an HTTPS proxy"),
         check_firewall: bool = typer.Option(True, "--firewall/--no-firewall", help="Check/configure Private Wi-Fi firewall rule"),
     ) -> None:
         """Serve all date-wise HTML reports & MP4 videos over home Wi-Fi to phones, tablets, and laptops."""
         cfg = load_config()
         reports_root = cfg.root_dir / "reports"
         rebuild_date_index(reports_root)
-        if check_firewall:
+        if check_firewall and host == "0.0.0.0":
             ok, fw_msg = ensure_windows_firewall_rule(port)
             console.print(f"[{'green' if ok else 'yellow'}]{fw_msg}[/]")
-        serve_loop(console, reports_root, port)
+        serve_loop(console, reports_root, port, host=host)
 
     @app.command("mobly-paired")
     def mobly_paired(

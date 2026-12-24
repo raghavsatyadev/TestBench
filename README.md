@@ -109,6 +109,7 @@ uv run tb web-login -p myapp                        # sign in once, reuse the br
 uv run tb audit reports/<date>/<run-id>             # review a saved run again, no device needed
 uv run tb report                                    # rebuild the dashboard
 uv run tb serve --port 8787                         # serve reports on the local network
+uv run tb serve --host 127.0.0.1                   # this PC only, for use behind an HTTPS proxy
 uv run tb mobly-paired -p myapp                     # desktop and phone pairing suite
 ```
 
@@ -123,6 +124,7 @@ uv run tb mobly-paired -p myapp                     # desktop and phone pairing 
 ## Privacy and safety
 
 - **Reports are readable on the LAN, while settings changes and deletes are local-only.** `tb setup` and `tb serve` listen on all network interfaces so phones and tablets on the same Wi-Fi can open reports and videos. Changing **E2E Settings** (`POST /api/settings/*`) and deleting reports (`POST /api/runs/delete`) are allowed only from this PC (`127.0.0.1` / `localhost`, matching `Origin` and `Host`, `application/json`), and UNC network share paths are rejected. Run it only on a network you trust, and stop it when you are done.
+- **Behind an HTTPS proxy,** use `tb serve --host 127.0.0.1` so reports open only through the proxy and its login. Requests that carry a proxy header (`Via`, `Forwarded` or `X-Forwarded-*`) never count as coming from this PC, so the proxy must send one of them.
 - Recordings and screenshots can show personal data. Logs are redacted, and `privacy_blur` flows withhold raw UI dumps and component logs from reports and extracts, and withhold any image that fails to blur.
 - Video review runs locally, and if the local vision model is offline or unreachable when auditing is enabled, the flow fails with a clear reason (use `--no-audit-video` to skip VLM checks). With `--escalate-cloud` and `GEMINI_API_KEY` set, disputed or failed flows (including `privacy_blur` flows when `--escalate-cloud` is explicitly turned on) send a keyframe sheet, the last frame and the expected results to Google Gemini before local redaction.
 - With the default device config, physical phones are never wiped and apps are never uninstalled from them. Destructive journeys run on emulators.

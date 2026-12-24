@@ -65,6 +65,9 @@ def _host_name(host_header: str) -> str:
     return host_header.rsplit(":", 1)[0].strip().lower()
 
 
+_PROXY_HEADERS = ("Via", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP")
+
+
 def _make_range_handler(root_dir: Path, bench_root: Path) -> type[http.server.SimpleHTTPRequestHandler]:
     root_str = str(root_dir.resolve())
     delete_lock = threading.Lock()
@@ -161,8 +164,14 @@ def _make_range_handler(root_dir: Path, bench_root: Path) -> type[http.server.Si
                         break
                     remaining -= len(chunk)
 
+        def _came_through_proxy(self) -> bool:
+            """A proxy on this PC connects from loopback on behalf of other devices, so its requests are never local."""
+            return any(self.headers.get(name) is not None for name in _PROXY_HEADERS)
+
         def _is_this_pc(self) -> bool:
             """True when the browser runs on this computer, also when it opened the report by its Wi-Fi address."""
+            if self._came_through_proxy():
+                return False
             client_ip = str(self.client_address[0]) if self.client_address else ""
             host_hdr = (self.headers.get("Host") or "").strip()
             if _is_loopback_ip(client_ip):
@@ -177,7 +186,7 @@ def _make_range_handler(root_dir: Path, bench_root: Path) -> type[http.server.Si
 
         def _check_write_authorized(self) -> tuple[int, str] | None:
             client_ip = str(self.client_address[0]) if self.client_address else ""
-            if not _is_loopback_ip(client_ip):
+            if self._came_through_proxy() or not _is_loopback_ip(client_ip):
                 return 403, "Settings writes are only allowed from this PC (loopback)."
             host_hdr = (self.headers.get("Host") or "").strip()
             if not _is_loopback_host(host_hdr):
@@ -266,8 +275,8 @@ def serve_reports_lan(
     broot = bench_root or repo_root()
     handler = _make_range_handler(reports_root, broot)
     httpd = _ThreadedTCPServer((host, port), handler)
-    lan_ip = detect_lan_ipv4()
-    url = f"http://{lan_ip}:{port}/"
+    shown_host = detect_lan_ipv4() if host in ("", "0.0.0.0") else host
+    url = f"http://{shown_host}:{port}/"
     return httpd, url
 
 
