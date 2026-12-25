@@ -337,14 +337,16 @@
           <text x="22" y="149" fill="var(--md-on-surface-variant)" font-size="13" font-weight="600">0%</text>
           {% set n_c = chart_pts | length %}
           {% if n_c > 1 %}
-          <polygon fill="url(#tbGrad)" points="48,144 {% for p in chart_pts %}{{ (48 + loop.index0 * (488 / (n_c - 1))) | round(1) }},{{ (144 - p.pass_pct * 1.2) | round(1) }} {% endfor %}536,144" />
-          <polyline fill="none" stroke="var(--md-primary)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"
+          <polygon fill="url(#tbGrad)" pointer-events="none" points="48,144 {% for p in chart_pts %}{{ (48 + loop.index0 * (488 / (n_c - 1))) | round(1) }},{{ (144 - p.pass_pct * 1.2) | round(1) }} {% endfor %}536,144" />
+          <polyline fill="none" pointer-events="none" stroke="var(--md-primary)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"
                     points="{% for p in chart_pts %}{{ (48 + loop.index0 * (488 / (n_c - 1))) | round(1) }},{{ (144 - p.pass_pct * 1.2) | round(1) }} {% endfor %}" />
           {% endif %}
+          {% set hit_w = ([44, (488 / (n_c - 1))] | min | round(1)) if n_c > 1 else 44 %}
           {% for p in chart_pts %}
           {% set px = (48 + loop.index0 * (488 / (n_c - 1))) | round(1) if n_c > 1 else 292 %}
           {% set py = (144 - p.pass_pct * 1.2) | round(1) %}
           <a href="{{ p.href }}">
+            <rect x="{{ (px - hit_w / 2) | round(1) }}" y="{{ (py - 12) | round(1) }}" width="{{ hit_w }}" height="{{ (186 - py) | round(1) }}" fill="transparent" />
             <circle cx="{{ px }}" cy="{{ py }}" r="6" fill="var(--md-primary)" stroke="var(--md-surface-low)" stroke-width="2.5">
               <title>{{ p.run_date }} {{ p.run_id }}: {{ p.pass_pct }}%</title>
             </circle>
