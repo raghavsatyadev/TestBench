@@ -1,4 +1,4 @@
-# Registry of all 18 Important Projects from Important Projects.txt
+# Registry of all 22 Important Projects from Important/projects.yaml
 # Each project defines its archetype, build/static methods, target surfaces,
 # component log tags, desktop server fixtures, and atomic flow directory.
 
@@ -10,6 +10,18 @@ projects:
     static_commands:
       - name: "Validate shell scripts syntax"
         cmd: "bash -n scripts/link-project.sh"
+    flows_dir: ".testbench"
+
+  testbench:
+    name: "TestBench"
+    archetype: ai_tooling
+    path: "TestBench"
+    flows_dir: ".testbench"
+
+  devexai:
+    name: "DevExAI"
+    archetype: ai_tooling
+    path: "DevExAI"
     flows_dir: ".testbench"
 
   adb-menu:
@@ -165,6 +177,38 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.openplayer"
       emulator_avd: "P10P"
     component_tags: ["OpenPlayer", "Media3", "CastSession", "AppKit"]
+    flows_dir: ".testbench"
+
+  openeq:
+    name: "OpenEQ"
+    archetype: cmp_full
+    path: "OpenEQ"
+    gradle_dir: "."
+    android:
+      module: ":androidApp"
+      app_id_dev: "io.github.raghavsatyadev.openeq.debug"
+      app_id_prod: "io.github.raghavsatyadev.openeq"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "OpenEQ"
+      keep_running: true
+    component_tags: ["OpenEQ", "RemoteTaste", "AiCoreTaste", "DeviceLink", "DeviceFinder", "Library", "AppKit"]
+    flows_dir: ".testbench"
+
+  releasedeck:
+    name: "ReleaseDeck"
+    archetype: cmp_full
+    path: "ReleaseDeck"
+    gradle_dir: "."
+    android:
+      module: ":androidApp"
+      app_id_dev: "io.github.raghavsatyadev.releasedeck.debug"
+      app_id_prod: "io.github.raghavsatyadev.releasedeck"
+      emulator_avd: "P10P"
+    desktop:
+      window_title: "ReleaseDeck"
+      keep_running: true
+    component_tags: ["ReleaseDeck", "AppKit"]
     flows_dir: ".testbench"
 
   tvfreedom:

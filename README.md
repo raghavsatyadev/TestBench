@@ -2,7 +2,7 @@
 
 End-to-end test runner for Android apps, Windows desktop apps, websites and static checks. Journeys are YAML files kept in each app's repository; TestBench runs them, records video and logs, checks video with a local vision model, and builds HTML reports by date.
 
-It is built around my own projects (about 210 flows across 18 configured repos in `config/projects.yaml`). Edit that list or add your own projects from **E2E Settings**.
+It is built around my own projects (about 210 flows across 22 configured repos in `config/projects.yaml`). Edit that list or add your own projects from **E2E Settings**.
 
 <p align="center">
   <img src="docs/media/demo.gif" alt="TestBench HTML report dashboard walkthrough showing pass-rate trend, failure clusters, false-green detection, step thumbnails and circular theme reveal" width="720" />
@@ -127,7 +127,7 @@ uv run tb mobly-paired -p myapp                     # desktop and phone pairing 
 
 `tb run` also takes `--build`, `--update-baselines`, `--retries`, `--serve`, `--export-showcase`, `--no-audit-video`, `--privacy-blur` (screenshots), `--privacy-blur-video` and `--escalate-cloud`.
 
-Note: `tb serve` accepts `--host` to bind only on `127.0.0.1`. `tb run --serve` and `tb setup` currently bind `0.0.0.0` and do not accept `--host`.
+`tb serve`, `tb run --serve` and `tb setup` all accept `--host` (for example `--host 127.0.0.1` to keep reports on this PC behind an HTTPS proxy). Default is `0.0.0.0`.
 
 ### Exit codes
 
