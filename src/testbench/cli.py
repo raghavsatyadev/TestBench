@@ -217,6 +217,7 @@ def run(
     retries: int = typer.Option(1, "--retries", help="Flake retry count on failed flows"),
     serve: bool = typer.Option(False, "--serve", help="Start home Wi-Fi report server after finishing"),
     port: int = typer.Option(8787, "--port", help="Port for --serve"),
+    host: str = typer.Option("0.0.0.0", "--host", help="Address to listen on; 127.0.0.1 keeps reports on this PC, for use behind an HTTPS proxy"),
     export_showcase: bool = typer.Option(False, "--export-showcase", help="Export compressed Portfolio/README media"),
 ) -> None:
     """Run Phase A (optional build), Phase B (isolated E2E + video/logs), Phase C (blind video audit + layman HTML)."""
@@ -443,7 +444,7 @@ def run(
 
     exit_code = compute_run_exit_code(summary)
     if serve:
-        serve_loop(console, reports_root, port)
+        serve_loop(console, reports_root, port, host=host)
     if exit_code != 0:
         raise typer.Exit(code=exit_code)
 

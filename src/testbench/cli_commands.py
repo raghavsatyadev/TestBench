@@ -55,6 +55,7 @@ def register_secondary_commands(app: typer.Typer, console: Console) -> None:
     @app.command("start")
     def setup_command(
         port: int = typer.Option(8787, "--port", help="TCP port for the Home Wi-Fi Dashboard & Settings UI"),
+        host: str = typer.Option("0.0.0.0", "--host", help="Address to listen on; 127.0.0.1 keeps reports on this PC, for use behind an HTTPS proxy"),
         open_browser: bool = typer.Option(True, "--open/--no-open", help="Open Dashboard in browser automatically"),
         serve_now: bool = typer.Option(True, "--serve/--no-serve", help="Start the live Home Wi-Fi Dashboard right away"),
     ) -> None:
@@ -70,14 +71,17 @@ def register_secondary_commands(app: typer.Typer, console: Console) -> None:
         cfg = load_config(root)
         reports_root = cfg.root_dir / "reports"
         rebuild_date_index(reports_root)
-        ok, fw_msg = ensure_windows_firewall_rule(port)
-        console.print(f"[{'green' if ok else 'yellow'}]{fw_msg}[/]")
+        if host == "0.0.0.0":
+            ok, fw_msg = ensure_windows_firewall_rule(port)
+            console.print(f"[{'green' if ok else 'yellow'}]{fw_msg}[/]")
 
         if not serve_now:
-            console.print(f"[green]Setup complete.[/] Run `uv run tb serve --port {port}` to launch the dashboard.")
+            host_flag = f" --host {host}" if host != "0.0.0.0" else ""
+            console.print(f"[green]Setup complete.[/] Run `uv run tb serve{host_flag} --port {port}` to launch the dashboard.")
             return
 
-        serve_loop(console, reports_root, port, open_url=f"http://127.0.0.1:{port}/" if open_browser else None)
+        open_host = "127.0.0.1" if host in ("", "0.0.0.0") else (f"[{host}]" if ":" in host and not host.startswith("[") else host)
+        serve_loop(console, reports_root, port, open_url=f"http://{open_host}:{port}/" if open_browser else None, host=host)
 
     @app.command("release-check")
     def release_check(
