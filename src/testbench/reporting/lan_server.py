@@ -46,23 +46,34 @@ def _is_loopback_ip(ip_str: str) -> bool:
         return False
 
 
-def _is_loopback_host(host_header: str) -> bool:
+def _host_name(host_header: str) -> str:
+    """Extract the bare lower-cased hostname or IP from an HTTP Host header."""
     host = (host_header or "").strip().lower()
     if not host:
-        return False
-    # Strip port (handles IPv4:port, localhost:port, [::1]:port)
+        return ""
     if host.startswith("["):
         end = host.find("]")
-        hostname = host[1:end] if end != -1 else host
-    else:
-        hostname = host.split(":", 1)[0]
+        if end == -1:
+            return ""
+        rest = host[end + 1 :]
+        if rest and not (rest.startswith(":") and len(rest) > 1 and rest[1:].isascii() and rest[1:].isdigit()):
+            return ""
+        return host[1:end]
+    if host.count(":") == 1:
+        name, port = host.rsplit(":", 1)
+        return name if port and port.isascii() and port.isdigit() else ""
+    if ":" in host:
+        return ""
+    return host
+
+
+def _is_loopback_host(host_header: str) -> bool:
+    hostname = _host_name(host_header)
+    if not hostname:
+        return False
     if hostname == "localhost":
         return True
     return _is_loopback_ip(hostname)
-
-
-def _host_name(host_header: str) -> str:
-    return host_header.rsplit(":", 1)[0].strip().lower()
 
 
 _PROXY_HEADERS = ("Via", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP")
@@ -276,7 +287,8 @@ def serve_reports_lan(
     handler = _make_range_handler(reports_root, broot)
     httpd = _ThreadedTCPServer((host, port), handler)
     shown_host = detect_lan_ipv4() if host in ("", "0.0.0.0") else host
-    url = f"http://{shown_host}:{port}/"
+    url_host = f"[{shown_host}]" if ":" in shown_host and not shown_host.startswith("[") else shown_host
+    url = f"http://{url_host}:{port}/"
     return httpd, url
 
 
