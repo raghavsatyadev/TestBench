@@ -287,6 +287,7 @@ projects:
     web:
       server_cmd: "node server.js"
       base_url: "http://127.0.0.1:8420"
+      reuse: true
       requires_login: true
       keep_running: true
     component_tags: ["DeskDeck", "Auth", "Passkey", "AppLauncher", "PcControl"]
