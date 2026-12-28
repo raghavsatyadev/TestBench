@@ -144,6 +144,12 @@ uv run tb mobly-paired -p myapp                     # desktop and phone pairing 
 - With the default device config, physical phones are never wiped and apps are never uninstalled from them. Destructive journeys run on emulators.
 - `config/devices.yaml`, `config/auth/` (saved browser sessions), `reports/`, `baselines/` and `tmp/` are gitignored.
 
+## Related Projects
+
+- [AndroidWorld](https://github.com/raghavsatyadev/AndroidWorld): desktop Android device manager and local MCP server used by the `androidworld` driver.
+- [agent-workflow](https://github.com/raghavsatyadev/agent-workflow): shared AI agent skills, hooks, rules, and multi-provider routing (includes the `testbench-e2e` skill).
+- [DevExAI](https://github.com/raghavsatyadev/DevExAI): self-hosted AI toolsmith for team chat.
+
 ## Support
 
 My apps and tools are free and open source. If one saves you time, you can support the work:
