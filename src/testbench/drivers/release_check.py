@@ -14,7 +14,7 @@ from testbench.controllers.mobly_android import (
     shutdown_headless_emulator,
     start_headless_emulator,
 )
-from testbench.drivers.build_driver import build_android_apk
+from testbench.drivers.build_driver import build_android_apk, select_apk_for_device
 from testbench.drivers.journey_runner import JourneyRunner
 from testbench.models import (
     BenchConfig,
@@ -82,7 +82,8 @@ def _install_on_phones(cfg: BenchConfig, apk: Path) -> list[dict[str, Any]]:
         if dev.role != "physical" or dev.state != "device" or dev.ignored:
             continue
         try:
-            ok, msg = SafeAndroidController(cfg, dev.serial).install_apk(apk)
+            ctrl = SafeAndroidController(cfg, dev.serial)
+            ok, msg = ctrl.install_apk(select_apk_for_device(apk, ctrl))
         except (OSError, subprocess.SubprocessError) as exc:
             ok, msg = False, str(exc)
         installs.append({"serial": dev.serial, "device": dev.display_name, "ok": ok, "msg": msg[-300:]})
@@ -180,7 +181,7 @@ def run_safe_release_check(
                 )
         devices_seen.append(emulator)
         ctrl = SafeAndroidController(cfg, emulator.serial)
-        ok, msg = ctrl.install_apk(apk)
+        ok, msg = ctrl.install_apk(select_apk_for_device(apk, ctrl))
         if not ok:
             raise RuntimeError(f"Release APK install failed on emulator: {msg[-600:]}")
         # The runner falls back to the dev app if prod is missing, which would smoke the wrong APK
