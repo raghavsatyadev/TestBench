@@ -160,8 +160,8 @@ projects:
     gradle_dir: "."
     android:
       module: ":androidCMP"
-      app_id_dev: "com.raghavsatyadev.grammarfix.debug"
-      app_id_prod: "com.raghavsatyadev.grammarfix"
+      app_id_dev: "io.github.raghavsatyadev.grammarfix.debug"
+      app_id_prod: "io.github.raghavsatyadev.grammarfix"
       emulator_avd: "P10P"
     component_tags: ["GrammarFix", "GrammarFixLlama", "AppKit"]
     flows_dir: ".testbench"
