@@ -23,6 +23,12 @@ from testbench.models import BenchConfig, FlowSpec, StepRecord
 __all__ = ["find_text_bounds_center", "run_androidworld_steps"]
 
 
+def _label_matches(needle: str, label: str) -> bool:
+    if len(needle) >= 2 and needle[0] == '"' and needle[-1] == '"':
+        return label.strip().lower() == needle[1:-1].strip().lower()
+    return needle.lower() in label.lower()
+
+
 def run_androidworld_steps(
     aw: AndroidWorldClient,
     ctrl: SafeAndroidController,
@@ -100,7 +106,7 @@ def run_androidworld_steps(
                 dump = aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_ui.xml")
                 labels = _extract_ui_labels(dump)
                 labels_text = "\n".join(labels)
-                if labels and any(n.lower() in lb.lower() for n in needles for lb in labels):
+                if labels and any(_label_matches(n, lb) for n in needles for lb in labels):
                     found = True
                     break
                 if time.monotonic() >= deadline:
@@ -132,7 +138,7 @@ def run_androidworld_steps(
             labels = _extract_ui_labels(dump)
             if not labels:
                 return False, "\n".join(trace), f"Step {idx}: UI dump contained no app labels; cannot verify text is absent", shots, metrics
-            hit = [n for n in needles if any(n.lower() in lb.lower() for lb in labels)]
+            hit = [n for n in needles if any(_label_matches(n, lb) for lb in labels)]
             if hit:
                 return False, "\n".join(trace), f"Step {idx}: Forbidden UI text present: {hit}", shots, metrics
             trace.append(f"Step {idx}: verified UI excludes {needles}")
@@ -239,7 +245,7 @@ def run_androidworld_steps(
                     return False, "\n".join(trace), f"Step {idx}: Flow timed out after {flow.timeout_sec}s while scrolling", shots, metrics
                 dump = aw.get_ui_dump(ctrl.serial, shots_dir / f"step_{idx:02d}_scroll.xml")
                 labels = _extract_ui_labels(dump)
-                if labels and any(n.lower() in lb.lower() for n in needles for lb in labels):
+                if labels and any(_label_matches(n, lb) for n in needles for lb in labels):
                     found = True
                     break
                 try:
