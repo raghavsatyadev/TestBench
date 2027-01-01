@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#0e1219" />
+<meta name="theme-color" content="#000000" />
 <title>TestBench — {{ summary.run_date }} / {{ summary.run_id }}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,9 +17,9 @@
 .f-chip { min-height: 48px; padding: 0 16px; border-radius: var(--radius-pill); border: none; background: var(--md-surface-container); color: var(--md-on-surface-variant); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-spring); }
 @media (hover: hover) { .f-chip:hover { background: var(--md-surface-high); color: var(--md-on-surface); } }
 .f-chip:active { transform: scale(0.96); }
-.f-chip.active { background: var(--md-primary-container); color: var(--md-on-primary-container); }
-.search-box { min-height: 48px; padding: 8px 16px; border-radius: var(--radius-pill); border: 1px solid var(--md-outline-variant); background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; width: 240px; max-width: 100%; appearance: none; }
-.search-box:focus { outline: 2px solid var(--md-primary); border-color: transparent; background: var(--md-surface); }
+.f-chip.active { background: var(--energy-grad); color: var(--on-energy); }
+.search-box { min-height: 48px; padding: 8px 16px; border-radius: var(--radius-pill); color: var(--md-on-surface); font: inherit; font-size: 13px; width: 260px; max-width: 100%; appearance: none; }
+.search-box:focus { outline: none; box-shadow: 0 0 24px -4px rgb(43 107 255 / 0.6); }
 .empty-state { padding: 32px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .empty-state[hidden] { display: none; }
 
@@ -148,7 +148,7 @@ pre.log-box { position: relative; margin: 0; padding: 12px; border-radius: var(-
       <button type="button" class="f-chip" id="toggle-all-details" aria-pressed="true">Collapse Details</button>
     </div>
     <label class="sr-only" for="flow-search">Search flows</label>
-    <input id="flow-search" class="search-box" type="search" aria-label="Search app, journey, or device" placeholder="Search app, journey, device..." />
+    <input id="flow-search" class="search-box filament-pill" type="search" aria-label="Search app, journey, or device" placeholder="Search app, journey, device..." />
   </section>
 
   {% set clusters = failure_clusters | default([]) %}
