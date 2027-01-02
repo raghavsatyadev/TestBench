@@ -18,8 +18,8 @@
 @media (hover: hover) { .f-chip:hover { background: var(--md-surface-high); color: var(--md-on-surface); } }
 .f-chip:active { transform: scale(0.96); }
 .f-chip.active { background: var(--energy-grad); color: var(--on-energy); }
-.search-box { min-height: 48px; padding: 8px 16px; border-radius: var(--radius-pill); color: var(--md-on-surface); font: inherit; font-size: 13px; width: 260px; max-width: 100%; appearance: none; }
-.search-box:focus { outline: none; box-shadow: 0 0 24px -4px rgb(43 107 255 / 0.6); }
+.search-box { min-height: 48px; padding: 8px 16px; border-radius: var(--radius-pill); color: var(--md-on-surface); font: inherit; font-size: 13px; width: 260px; max-width: 100%; appearance: none; -webkit-tap-highlight-color: transparent; }
+.search-box:is(:focus, :focus-visible) { outline: none; box-shadow: 0 0 0 2px var(--st-info-rim), 0 0 22px -4px rgb(43 107 255 / 0.55); }
 .empty-state { padding: 32px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .empty-state[hidden] { display: none; }
 

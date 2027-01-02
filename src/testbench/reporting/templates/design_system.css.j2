@@ -1,9 +1,5 @@
 /* Borealis AI-Era Energy Design System for TestBench — Pure Black/White, Smoked/Frost Glass, Hue-Shifted Energy Fills */
-@property --vt-r {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
+@property --vt-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
 
 :root {
   color-scheme: light;
@@ -142,17 +138,7 @@ a { color: var(--md-primary); text-decoration: none; }
 @media (hover: hover) { a:hover { text-decoration: underline; } }
 code, pre, .mono { font-family: var(--font-mono); }
 .num { font-variant-numeric: tabular-nums; }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .page-shell {
   width: 100%;
@@ -409,6 +395,8 @@ button, summary, .btn { touch-action: manipulation; -webkit-user-select: none; u
     conic-gradient(from 140deg, #2b6bff, #34c759, #f5b731, #ff5c6c, #2b6bff) border-box !important;
   box-shadow: 0 0 18px -6px rgb(43 107 255 / 0.45);
 }
+.filament-pill:focus-within { box-shadow: 0 0 0 2px var(--st-info-rim), 0 0 22px -4px rgb(43 107 255 / 0.55); }
+.filament-pill > :is(input, textarea), .filament-pill > :is(input, textarea):is(:focus, :focus-visible) { outline: none; box-shadow: none; -webkit-tap-highlight-color: transparent; }
 
 /* Custom Borealis Dropdown */
 .m3-select {
