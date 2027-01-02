@@ -3,7 +3,7 @@
 # Physical phones are NEVER wiped or uninstalled; destructive/onboarding flows run on emulators.
 
 workspace_root: "C:/path/to/your/projects"
-important_projects_file: "C:/path/to/your/projects/Important Projects.txt"
+important_projects_file: "C:/path/to/your/projects/projects.yaml"
 miui_install_script: "C:/path/to/your/projects/agent-workflow/skills/android/android-device-test/scripts/miui-install.sh"
 miui_unlock_script: "${USERPROFILE}/.agents/local-secrets/unlock-device.ps1"
 

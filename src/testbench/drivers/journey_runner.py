@@ -6,6 +6,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from typing import Any
+
 from testbench.capture.artifact_validator import validate_flow_artifacts
 from testbench.capture.logs import ComponentLogCollector
 from testbench.capture.perf import collect_android_perf_metrics, reset_gfxinfo
@@ -22,17 +24,8 @@ from testbench.drivers.maestro_driver import run_maestro_flow
 from testbench.drivers.static_driver import run_static_command
 from testbench.settings_store import resolve_project_dir
 from testbench.models import (
-    A11yAuditResult,
-    BenchConfig,
-    DiscoveredDevice,
-    DriverKind,
-    FlowRunResult,
-    FlowSpec,
-    Precondition,
-    ProjectConfig,
-    SelectorHealSuggestion,
-    StepRecord,
-    Verdict,
+    A11yAuditResult, BenchConfig, DiscoveredDevice, DriverKind, FlowRunResult,
+    FlowSpec, Precondition, ProjectConfig, SelectorHealSuggestion, StepRecord, Verdict,
 )
 
 
@@ -55,14 +48,8 @@ class JourneyRunner:
         return self._android_ctrls[serial]
 
     def _quick_result(
-        self,
-        project: ProjectConfig,
-        flow: FlowSpec,
-        started: datetime,
-        verdict: Verdict,
-        message: str,
-        device_serial: str,
-        device_name: str,
+        self, project: ProjectConfig, flow: FlowSpec, started: datetime,
+        verdict: Verdict, message: str, device_serial: str, device_name: str,
     ) -> FlowRunResult:
         now = datetime.now()
         return FlowRunResult(
@@ -264,7 +251,9 @@ class JourneyRunner:
             artifacts_dir=artifacts_dir,
             mobile_viewport=mobile,
             storage_state=state,
+            viewport_size=flow.viewport_size,
         )
+        vp = out.get("viewport") or ({"width": 412, "height": 916} if mobile else {"width": 1366, "height": 860})
         video_file: str | None = None
         if out.get("video_file"):
             mp4 = transcode_to_mp4(Path(out["video_file"]), artifacts_dir / "recording.mp4", self.cfg.tools.ffmpeg)
@@ -291,7 +280,7 @@ class JourneyRunner:
             journey=flow.journey,
             driver=flow.driver.value,
             device_serial="web-mobile" if mobile else "web-desktop",
-            device_name="Playwright Mobile (412x916)" if mobile else "Playwright Desktop (1366x860)",
+            device_name=f"Playwright {'Mobile' if mobile else 'Desktop'} ({vp['width']}x{vp['height']})",
             started_at=started,
             finished_at=finished,
             duration_sec=round((finished - started).total_seconds(), 2),
@@ -340,6 +329,7 @@ class JourneyRunner:
                 project, flow, started, Verdict.SKIPPED, ready_msg, device.serial, device.display_name
             )
 
+        result: FlowRunResult | None = None
         try:
             app_id = project.android.app_id_dev if flow.variant == "dev" else project.android.app_id_prod
             if not ctrl.is_app_installed(app_id):
@@ -377,7 +367,7 @@ class JourneyRunner:
             stdout = ""
             err = ""
             ok = True
-            metrics: dict[str, object] = {"app_id": app_id}
+            metrics: dict[str, Any] = {"app_id": app_id}
             vid: Path | None = None
             ui_dump_path = artifacts_dir / "ui_dump.xml"
 
@@ -416,8 +406,9 @@ class JourneyRunner:
                 finally:
                     try:
                         vid = recorder.stop()
-                    except Exception:
+                    except Exception as exc:
                         vid = None
+                        metrics.setdefault("capture_warnings", []).append(f"recorder.stop: {exc}")
                     if recorder.truncation_note:
                         metrics["recording_note"] = recorder.truncation_note
             finally:
@@ -425,16 +416,16 @@ class JourneyRunner:
                     final_shot = artifacts_dir / "screenshots" / "final_screen.png"
                     if self.aw.screenshot(device.serial, final_shot):
                         shots.append(str(final_shot))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    metrics.setdefault("capture_warnings", []).append(f"final_screenshot: {exc}")
                 try:
                     metrics.update(collect_android_perf_metrics(self.cfg.tools.adb, device.serial, app_id))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    metrics.setdefault("capture_warnings", []).append(f"perf_metrics: {exc}")
                 try:
                     self.aw.get_ui_dump(device.serial, ui_dump_path)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    metrics.setdefault("capture_warnings", []).append(f"ui_dump: {exc}")
 
             step_records = [StepRecord.model_validate(s) for s in metrics.pop("_step_records", [])]
             healed = [SelectorHealSuggestion.model_validate(s) for s in metrics.pop("_healed_selectors", [])]
@@ -451,7 +442,8 @@ class JourneyRunner:
             finished = datetime.now()
             verdict = Verdict.PASS if ok else Verdict.FAIL
             final_verdict = Verdict.FLAKY if (verdict == Verdict.PASS and healed) else verdict
-            return FlowRunResult(
+            ui_dump_file = str(ui_dump_path) if ui_dump_path.is_file() else None
+            result = FlowRunResult(
                 flow_id=flow.id,
                 project_id=project.id,
                 project_name=project.name,
@@ -473,16 +465,18 @@ class JourneyRunner:
                 crash_detected=bool(log_info["crash_detected"]),
                 video_file=str(vid) if vid else None,
                 screenshots=shots,
-                ui_dump_file=str(ui_dump_path),
+                ui_dump_file=ui_dump_file,
                 metrics=metrics,
                 step_records=step_records,
                 healed_selectors=healed,
             )
+            return result
         finally:
             try:
                 ctrl.restore_auto_rotate()
-            except Exception:
-                pass
+            except Exception as exc:
+                if result is not None:
+                    result.metrics.setdefault("capture_warnings", []).append(f"restore_auto_rotate: {exc}")
 
     def _resolve_maestro_path(self, project: ProjectConfig, raw_path: str) -> Path:
         p = Path(raw_path)

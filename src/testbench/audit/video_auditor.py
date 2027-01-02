@@ -270,12 +270,15 @@ class IndependentVideoAuditor:
 
         parts: list[dict[str, Any]] = []
         expectations = "\n".join(f"- {e}" for e in (flow.visual_expectations or ["App UI loads cleanly"]))
+        forbidden = "\n".join(f"- {f}" for f in flow.forbidden_visuals)
+        forbidden_block = f"Must NOT show:\n{forbidden}\n" if forbidden else ""
         parts.append(
             {
                 "text": (
                     f"Independent QA second-opinion audit for '{flow.name}' ({flow.journey}). "
                     f"Be brief and plain (max 22 words, no jargon).\n{_SHEET_NOTE}"
                     f"Expected visual proof:\n{expectations}\n"
+                    f"{forbidden_block}"
                     'Return JSON: {"verdict":"VERIFIED|DISPUTED|FAILED","confidence":0.0-1.0,"summary":"<=22 words plain English",'
                     '"matched_expectations":[],"missed_expectations":[],'
                     '"findings":[{"timestamp_sec":0.0,"observation":"<=18 words","severity":"info|warning|error"}]}'

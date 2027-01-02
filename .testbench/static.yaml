@@ -1,0 +1,27 @@
+# Self-verification static flows for TestBench (`uv run tb run -p testbench`)
+- id: testbench_01_compile
+  name: "Static — Python Syntax & Bytecode Compilation"
+  journey: static
+  driver: static_cmd
+  tier: smoke
+  target_surface: host
+  command: "uv run python -B -m compileall -q src"
+  component_tags: ["TestBench", "Compile"]
+
+- id: testbench_02_config_registry
+  name: "Static — Project Registry, Desktop Paths & Flow Loader Parity"
+  journey: static
+  driver: static_cmd
+  tier: smoke
+  target_surface: host
+  command: "uv run python -B -c \"import yaml; from pathlib import Path; from testbench.config_loader import load_config, load_flows_checked; p = yaml.safe_load(Path('config/projects.yaml').read_text(encoding='utf-8'))['projects']; ex = yaml.safe_load(Path('config/project_paths.example.yaml').read_text(encoding='utf-8'))['project_paths']; dev_ex = yaml.safe_load(Path('config/devices.example.yaml').read_text(encoding='utf-8')); assert set(p) == set(ex) and len(p) == 22, f'registry mismatch: {set(p) ^ set(ex)}'; assert p['openeq']['desktop']['exe_path'].endswith('OpenEQ/OpenEQ.exe'); assert p['releasedeck']['desktop']['exe_path'].endswith('ReleaseDeck/ReleaseDeck.exe'); assert 'python -B' in p['media-server-setup-kit']['static_commands'][0]['cmd']; assert str(dev_ex['important_projects_file']).endswith('projects.yaml'); cfg = load_config(Path('.')); flows, errs = load_flows_checked(cfg, project_ids=['testbench']); assert len(flows) >= 3 and not errs, errs\""
+  component_tags: ["TestBench", "Config"]
+
+- id: testbench_03_auditor_and_css_contracts
+  name: "Static — Auditor, Borealis Contrast Tokens & Source Line-Limit Contracts"
+  journey: static
+  driver: static_cmd
+  tier: smoke
+  target_surface: host
+  command: "uv run python -B -c \"from pathlib import Path; from testbench.audit.a11y_audit import audit_desktop_uia, merge_a11y_results; from testbench.models import A11yAuditResult, A11yIssue, DriverKind, FlowSpec, FlowStep; css = Path('src/testbench/reporting/templates/design_system.css.j2').read_text(encoding='utf-8'); assert '#4b8bff 0%' in css and '--md-on-primary: #ffffff;' in css; f = FlowSpec(id='vp', project_id='testbench', name='VP', journey='web', driver=DriverKind.WEB_PLAYWRIGHT, viewport_size='390x844', steps=[FlowStep(action='goto', target='/')]); assert f.viewport_size == (390, 844); uia = audit_desktop_uia({'window_bounds': {'x': 0, 'y': 0, 'width': 800, 'height': 600}, 'elements': [{'role': 'Button', 'name': '', 'frame': {'x': 10, 'y': 10, 'width': 18, 'height': 18}}, {'role': 'Button', 'name': 'Save', 'frame': {'x': 40, 'y': 10, 'width': 88, 'height': 36}}]}); assert uia.status == 'ISSUES_FOUND' and uia.checked_nodes == 2 and {i.rule for i in uia.issues} == {'missing_label', 'touch_target'}; merged = merge_a11y_results([A11yAuditResult(status='OK', checked_nodes=5), uia]); assert merged.status == 'ISSUES_FOUND' and merged.checked_nodes == 7; over = [(str(p), len(p.read_text(encoding='utf-8').splitlines())) for p in list(Path('src').rglob('*.py')) + list(Path('src').rglob('*.j2')) if len(p.read_text(encoding='utf-8').splitlines()) > 500]; assert not over, f'Files >500 lines: {over}'\""
+  component_tags: ["TestBench", "Audit", "Borealis"]

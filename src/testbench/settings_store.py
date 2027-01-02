@@ -117,7 +117,7 @@ def bootstrap_local_config(root: Path) -> dict[str, Any]:
 
         data = {
             "workspace_root": str(default_ws),
-            "important_projects_file": str(default_ws / "Important Projects.txt"),
+            "important_projects_file": str(default_ws / "projects.yaml"),
             "miui_install_script": str(
                 default_ws / "agent-workflow" / "skills" / "android" / "android-device-test" / "scripts" / "miui-install.sh"
             ),

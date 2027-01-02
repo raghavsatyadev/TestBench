@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
+from testbench.audit.uia_audit import run_desktop_uia_audit
 from testbench.models import A11yAuditResult, A11yIssue
 
 _MAX_ISSUES = 25
@@ -108,6 +109,14 @@ def _result(issues: list[A11yIssue], checked: int) -> A11yAuditResult:
         warning_count=sum(i.severity == "warning" for i in kept),
         issues=kept,
     )
+
+
+def merge_a11y_results(results: list[A11yAuditResult]) -> A11yAuditResult:
+    """Combine accessibility audit snapshots across multiple navigated web/UI states."""
+    active = [r for r in results if r.status != "SKIPPED"]
+    if not active:
+        return A11yAuditResult(status="SKIPPED")
+    return _result([iss for r in active for iss in r.issues], sum(r.checked_nodes for r in active))
 
 
 def _issue(rule: str, message: str, node: _Node) -> A11yIssue:
@@ -368,16 +377,40 @@ async () => {
     const [r, g, b] = c.map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
+  const rootStyle = getComputedStyle(document.documentElement);
+  const schemeFor = el => {
+    const cs = (getComputedStyle(el).colorScheme || rootStyle.colorScheme || '').toLowerCase();
+    const dark = document.documentElement.dataset.theme === 'dark'
+      || cs === 'dark'
+      || (cs.includes('dark') && !cs.includes('light'))
+      || (cs.includes('dark') && cs.includes('light') && matchMedia('(prefers-color-scheme: dark)').matches);
+    return dark ? [0, 0, 0] : [255, 255, 255];
+  };
+  const COLOR_TOK = /rgba?\([^)]+\)|oklch\([^)]+\)|oklab\([^)]+\)|hsla?\([^)]+\)|color\([^)]+\)|#[0-9a-fA-F]{3,8}/;
   const background = el => {
     const layers = [];
     for (let n = el; n; n = n.parentElement) {
       const s = getComputedStyle(n);
-      if (s.backgroundImage !== 'none') return null;  // image/gradient: unknown, so don't guess
       const c = rgba(s.backgroundColor);
+      const bgImg = s.backgroundImage;
+      if (bgImg && bgImg !== 'none') {
+        if (bgImg.includes('url(') && c[3] < 1) return null;
+        if (c[3] === 0) {
+          const m = bgImg.match(COLOR_TOK);
+          if (m) {
+            const gc = rgba(m[0]);
+            if (gc[3] >= 0.5) {
+              layers.push(gc);
+              if (gc[3] >= 1) break;
+              continue;
+            }
+          }
+        }
+      }
       if (c[3] > 0) layers.push(c);
       if (c[3] >= 1) break;
     }
-    return layers.reverse().reduce((base, layer) => blend(layer, base), [255, 255, 255]);
+    return layers.reverse().reduce((base, layer) => blend(layer, base), schemeFor(el));
   };
   let sampled = 0;
   for (const el of all) {
@@ -427,3 +460,8 @@ def audit_web_page(page: Any) -> A11yAuditResult:
         return _result([A11yIssue(**i) for i in data["issues"]], data["checked"])
     except Exception:
         return A11yAuditResult(status="SKIPPED")
+
+
+def audit_desktop_uia(state: dict[str, Any] | None) -> A11yAuditResult:
+    """Audit a cua-driver `get_window_state(tree_format='elements')` UIA snapshot."""
+    return run_desktop_uia_audit(state, _result)

@@ -171,6 +171,14 @@ class DesktopCuaController:
         ok, data, raw = self._call_cua_json("get_window_state", params, timeout=25)
         return ok, (data if isinstance(data, dict) else {}), raw
 
+    def snapshot_accessibility_tree(self, desktop: DesktopConfig) -> dict[str, Any]:
+        """Fetch structured UIA elements + observations for accessibility auditing."""
+        w = self.find_window(desktop.window_title)
+        if not w:
+            return {}
+        ok, state, _ = self._window_state(w, include_tree=True)
+        return state if (ok and isinstance(state, dict)) else {}
+
     def capture_window_screenshot(self, title: str, out_path: Path, win: dict[str, Any] | None = None) -> bool:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         w = win or self.find_window(title)

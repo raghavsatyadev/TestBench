@@ -6,6 +6,8 @@ workspace_root: "${WORKSPACE_ROOT}"
 
 project_paths:
   agent-workflow: "agent-workflow"
+  testbench: "TestBench"
+  devexai: "DevExAI"
   adb-menu: "adb-menu"
   portfolio: "raghavsatyadev.github.io"
   media-server-setup-kit: "media-server-setup-kit"
@@ -18,6 +20,8 @@ project_paths:
   dashlink: "DashLink"
   grammarfix: "GrammarFix"
   openplayer: "OpenPlayer"
+  openeq: "OpenEQ"
+  releasedeck: "ReleaseDeck"
   tvfreedom: "TVFreedom"
   wardenplus: "WardenPlus"
   jobfinder: "JobFinder"

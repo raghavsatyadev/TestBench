@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from testbench.audit.a11y_audit import audit_android_ui
+from testbench.audit.a11y_audit import audit_android_ui, audit_desktop_uia
 from testbench.audit.layman_explainer import LaymanExplainer
 from testbench.audit.perf_regression import evaluate_perf_regressions
 from testbench.audit.video_auditor import IndependentVideoAuditor, apply_independent_verdict
@@ -261,9 +261,13 @@ def apply_phase_c(
                     diagnosis_is_private_safe = will_blur
 
                 if res.ui_dump_file and Path(res.ui_dump_file).exists() and res.a11y_audit.status == "SKIPPED":
-                    # A blurred screenshot would fake contrast issues, so re-audits of redacted runs go without one
-                    shot = Path(res.screenshots[-1]) if res.screenshots and not res.privacy_blurred else None
-                    res.a11y_audit = audit_android_ui(Path(res.ui_dump_file), shot)
+                    dump_path = Path(res.ui_dump_file)
+                    if dump_path.suffix.lower() == ".json":
+                        res.a11y_audit = audit_desktop_uia(json.loads(dump_path.read_text(encoding="utf-8")))
+                    else:
+                        # A blurred screenshot would fake contrast issues, so re-audits of redacted runs go without one
+                        shot = Path(res.screenshots[-1]) if res.screenshots and not res.privacy_blurred else None
+                        res.a11y_audit = audit_android_ui(dump_path, shot)
 
                 # Showcase media lands outside art_dir, where redaction never reaches: only export clean, unhealed PASS runs
                 can_showcase = (
@@ -328,8 +332,10 @@ def apply_phase_c(
         raise
     try:
         evaluate_perf_regressions(cfg.root_dir / "reports", summary)
-    except Exception:
-        pass
+    except Exception as exc:
+        warn = f"evaluate_perf_regressions: {exc}"
+        for res in summary.results:
+            res.metrics.setdefault("capture_warnings", []).append(warn)
     return summary
 
 

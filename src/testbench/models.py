@@ -7,7 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Verdict(str, Enum):
@@ -177,6 +177,7 @@ class FlowSpec(BaseModel):
     )
     timeout_sec: int = 180
     viewport: Literal["desktop", "mobile"] | None = None
+    viewport_size: tuple[int, int] | None = None
     privacy_blur: bool = False
     privacy_blur_video: bool = False
     showcase: bool = False
@@ -184,6 +185,27 @@ class FlowSpec(BaseModel):
     storage_state: str | None = None  # web only: saved sign-in from `tb web-login`
     visual_diff_threshold_pct: float = 8.0
     source_file: str = ""
+
+    @field_validator("viewport_size", mode="before")
+    @classmethod
+    def _parse_viewport_size(cls, value: Any) -> tuple[int, int] | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip().lower().replace("×", "x").replace(",", "x")
+            parts = [p.strip() for p in cleaned.split("x") if p.strip()]
+            if len(parts) != 2:
+                raise ValueError(f"Invalid viewport_size '{value}' (expected 'WIDTHxHEIGHT', e.g. '390x844').")
+            w, h = int(parts[0]), int(parts[1])
+        elif isinstance(value, dict):
+            w, h = int(value["width"]), int(value["height"])
+        elif isinstance(value, (list, tuple)) and len(value) == 2:
+            w, h = int(value[0]), int(value[1])
+        else:
+            raise ValueError(f"Invalid viewport_size '{value}'.")
+        if w < 200 or h < 200:
+            raise ValueError(f"viewport_size ({w}x{h}) must be at least 200x200.")
+        return (w, h)
 
     @model_validator(mode="after")
     def _validate_driver_fields(self) -> FlowSpec:

@@ -52,7 +52,7 @@ projects:
     path: "media-server-setup-kit"
     static_commands:
       - name: "Validate JSON & Python search plugins"
-        cmd: "python -c \"import json, py_compile; json.load(open('qbittorrent-export.json')); py_compile.compile('search-plugins/fitgirl_repacks.py', doraise=True); py_compile.compile('search-plugins/snowfl.py', doraise=True)\""
+        cmd: "python -B -c \"import json, py_compile; json.load(open('qbittorrent-export.json')); py_compile.compile('search-plugins/fitgirl_repacks.py', doraise=True); py_compile.compile('search-plugins/snowfl.py', doraise=True)\""
     flows_dir: ".testbench"
 
   appkit:
@@ -190,6 +190,7 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.openeq"
       emulator_avd: "P10P"
     desktop:
+      exe_path: "${LOCALAPPDATA}/OpenEQ/OpenEQ.exe"
       window_title: "OpenEQ"
       keep_running: true
     component_tags: ["OpenEQ", "RemoteTaste", "AiCoreTaste", "DeviceLink", "DeviceFinder", "Library", "AppKit"]
@@ -206,6 +207,7 @@ projects:
       app_id_prod: "io.github.raghavsatyadev.releasedeck"
       emulator_avd: "P10P"
     desktop:
+      exe_path: "${LOCALAPPDATA}/ReleaseDeck/ReleaseDeck.exe"
       window_title: "ReleaseDeck"
       keep_running: true
     component_tags: ["ReleaseDeck", "AppKit"]

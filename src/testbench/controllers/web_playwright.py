@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from playwright.sync_api import Browser, expect, sync_playwright
 
-from testbench.audit.a11y_audit import audit_web_page
+from testbench.audit.a11y_audit import audit_web_page, merge_a11y_results
 from testbench.models import A11yAuditResult, FlowStep, WebConfig
 
 
@@ -119,6 +119,7 @@ def run_web_flow(
     artifacts_dir: Path,
     mobile_viewport: bool = False,
     storage_state: Path | None = None,
+    viewport_size: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Execute a Playwright flow, recording video, screenshots, console & failed network logs."""
     if not steps:
@@ -149,23 +150,43 @@ def run_web_flow(
     ok = True
     error_msg = ""
 
+    if viewport_size:
+        resolved_viewport = {"width": int(viewport_size[0]), "height": int(viewport_size[1])}
+    else:
+        resolved_viewport = {"width": 412, "height": 916} if mobile_viewport else {"width": 1366, "height": 860}
+
     def _execute(base_url: str) -> None:
         nonlocal ok, error_msg, video_path, a11y
         # Use even dimensions for libx264 yuv420p and force 1x scale so screencast never pads grey canvas
-        viewport = {"width": 412, "height": 916} if mobile_viewport else {"width": 1366, "height": 860}
+        viewport = resolved_viewport
+        video_size = {
+            "width": viewport["width"] + (viewport["width"] % 2),
+            "height": viewport["height"] + (viewport["height"] % 2),
+        }
         with sync_playwright() as pw:
             browser = _launch_browser(pw, viewport["width"], viewport["height"])
+            ctx_kwargs: dict[str, Any] = {
+                "viewport": viewport,
+                "device_scale_factor": 1,
+                "is_mobile": mobile_viewport,
+                "has_touch": mobile_viewport,
+                "ignore_https_errors": web.ignore_https_errors,
+                "storage_state": str(storage_state) if storage_state else None,
+            }
             context = browser.new_context(
-                viewport=viewport,
-                device_scale_factor=1,
-                is_mobile=mobile_viewport,
-                has_touch=mobile_viewport,
-                ignore_https_errors=web.ignore_https_errors,
+                **ctx_kwargs,
                 record_video_dir=str(video_dir),
-                record_video_size=viewport,
-                storage_state=str(storage_state) if storage_state else None,
+                record_video_size=video_size,
             )
-            page = context.new_page()
+            try:
+                page = context.new_page()
+            except Exception as exc:
+                if "ffmpeg" in str(exc).lower() and "executable doesn't exist" in str(exc).lower():
+                    context.close()
+                    context = browser.new_context(**ctx_kwargs)
+                    page = context.new_page()
+                else:
+                    raise
             t0 = time.monotonic()  # video recording starts with the page
             page.on("console", lambda m: console_logs.append(f"[{m.type.upper()}] {m.text}"))
             page.on("pageerror", lambda e: console_logs.append(f"[PAGEERROR] {e}"))
@@ -173,6 +194,21 @@ def run_web_flow(
                 "response",
                 lambda r: network_errors.append(f"[HTTP {r.status}] {r.url}") if r.status >= 400 else None,
             )
+            audited_states: set[str] = set()
+            page_audits: list[A11yAuditResult] = []
+
+            def _sample_a11y(force: bool = False) -> None:
+                try:
+                    if page.is_closed() or page.url == "about:blank":
+                        return
+                    theme = page.evaluate("document.documentElement?.getAttribute('data-theme') || ''")
+                    key = f"{page.url}#{theme}"
+                    if not force and key in audited_states:
+                        return
+                    audited_states.add(key)
+                    page_audits.append(audit_web_page(page))
+                except Exception:
+                    pass
 
             try:
                 for idx, step in enumerate(steps, start=1):
@@ -199,6 +235,7 @@ def run_web_flow(
                         except Exception:
                             pass
                         page.wait_for_timeout(700)
+                        _sample_a11y()
                         trace_lines.append(f"Step {idx}: goto {url}")
                     elif act == "reload":
                         resp = page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
@@ -209,10 +246,12 @@ def run_web_flow(
                         except Exception:
                             pass
                         page.wait_for_timeout(600)
+                        _sample_a11y()
                         trace_lines.append(f"Step {idx}: reload {page.url}")
                     elif act == "go_back":
                         page.go_back(wait_until="domcontentloaded", timeout=timeout_ms)
                         page.wait_for_timeout(500)
+                        _sample_a11y()
                         trace_lines.append(f"Step {idx}: browser go_back -> {page.url}")
                     elif act == "assert_visible":
                         locator = page.locator(step.target or "body").first
@@ -262,6 +301,7 @@ def run_web_flow(
                     elif act == "click":
                         page.locator(step.target or "").first.click(timeout=timeout_ms)
                         page.wait_for_timeout(450)
+                        _sample_a11y()
                         trace_lines.append(f"Step {idx}: click {step.target}")
                     elif act == "click_optional":
                         loc = page.locator(step.target or "").first
@@ -269,6 +309,7 @@ def run_web_flow(
                             loc.wait_for(state="visible", timeout=min(timeout_ms, 3000))
                             loc.click(timeout=min(timeout_ms, 3000))
                             page.wait_for_timeout(400)
+                            _sample_a11y()
                             trace_lines.append(f"Step {idx}: optional click {step.target}")
                         except Exception:
                             record["note"] = "skipped (not visible)"
@@ -291,12 +332,27 @@ def run_web_flow(
                         trace_lines.append(f"Step {idx}: scroll_to {step.target}")
                     elif act == "scroll":
                         delta = int(float(step.value or 600))
-                        page.evaluate(f"window.scrollBy(0, {delta})")
+                        page.evaluate(
+                            """(d) => {
+                                const canScroll = el => Boolean(el)
+                                    && el.scrollHeight > el.clientHeight + 1
+                                    && !['hidden', 'clip'].includes(getComputedStyle(el).overflowY);
+                                const se = document.scrollingElement;
+                                const el = canScroll(se) ? se : (canScroll(document.body) ? document.body : (se || document.body));
+                                if (el) el.scrollBy(0, d);
+                            }""",
+                            delta,
+                        )
                         page.wait_for_timeout(350)
                         trace_lines.append(f"Step {idx}: scroll +{delta}px")
                     elif act == "assert_no_horizontal_overflow":
                         overflow = page.evaluate(
-                            "document.documentElement.scrollWidth > document.documentElement.clientWidth + 2"
+                            """() => {
+                                const de = document.documentElement;
+                                const b = document.body;
+                                return (Boolean(de) && de.scrollWidth > de.clientWidth + 2)
+                                    || (Boolean(b) && b.scrollWidth > b.clientWidth + 2);
+                            }"""
                         )
                         if overflow:
                             raise AssertionError("Horizontal overflow detected on viewport")
@@ -326,8 +382,8 @@ def run_web_flow(
                 except Exception:
                     pass
             finally:
-                if ok:
-                    a11y = audit_web_page(page)
+                _sample_a11y(force=not page_audits)
+                a11y = merge_a11y_results(page_audits)
                 raw_vid = page.video.path() if page.video else None
                 context.close()
                 browser.close()
@@ -355,4 +411,5 @@ def run_web_flow(
         "video_file": video_path,
         "step_records": step_records,
         "a11y_audit": a11y.model_dump(),
+        "viewport": resolved_viewport,
     }
